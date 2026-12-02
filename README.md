@@ -75,6 +75,20 @@ Do not point an upgrade at live state without an isolated copy, migration checks
 and a rollback snapshot. Retaining the database filename does not prove downgrade
 safety.
 
+### Connect Gemini Developer Mode
+
+Merge the three Google hostnames from the [Gemini OAuth example](examples/gemini-oauth.jsonc)
+into `oauth.allowedRedirectHosts` in your `config.jsonc`. Preserve any entries
+used by other clients. These are exact hostnames, not URLs or wildcards. Gemini
+can register several callback URIs at once; the server rejects the entire
+registration if any hostname is missing. See [Google's OAuth guide](https://developers.google.com/connected-apps/mcp/oauth#authorization-code).
+
+Restart MCPishCode, then add your public HTTPS `/mcp` URL in
+[Gemini Developer Mode](https://gemini.google.com/devmode). Leave Client ID and
+Client Secret blank for automatic registration. Enter the MCPishCode owner
+password only on your server's OAuth approval page, not in Gemini's credential
+fields. This setup is opt-in; the default allowlist is unchanged.
+
 ## Subagents and tools
 
 Subagent CLI commands work without a server, public URL, or OAuth:
