@@ -21,6 +21,7 @@
     "dist",
     "schema",
     "skills",
+    "examples/gemini-oauth.jsonc",
     "README.md"
   ],
   "publishConfig": {

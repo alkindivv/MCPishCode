@@ -9,6 +9,7 @@ Failure modes (enumerated BEFORE implementation):
 7. Enabled artifacts accept an invalid source or claim to create a nonexistent file.
 8. Stale UI/activity config resurrects removed features; archive ships frontend code/deps.
 9. A probe touches non-disposable state, leaks secrets into evidence, or fails to clean up.
+10. The Gemini OAuth example rejects a documented callback or accepts a non-allowlisted host.
 
 Repeat from the project root (Node >=22; compiled dist and dependencies required):
   node scripts/e2e-text-only.mjs
@@ -192,6 +193,10 @@ function configDocument(mode, port, workspace) {
 async function loadIsolatedConfig(mode, port, fixture, owner) {
   const configPath = join(temporary, "config", "config.jsonc");
   const document = configDocument(mode, port, fixture.workspace);
+  if (mode === "claude") {
+    const example = JSON.parse(await readFile(join(runtimeRoot, "examples/gemini-oauth.jsonc"), "utf8"));
+    Object.assign(document.oauth, example.oauth);
+  }
   await writeFile(configPath, JSON.stringify(document), { mode: 0o600 });
   process.env.MCPISHCODE_CONFIG_DIR = dirname(configPath);
   process.env.MCPISHCODE_OWNER_TOKEN = owner;
@@ -230,10 +235,37 @@ async function loadIsolatedConfig(mode, port, fixture, owner) {
   return selected;
 }
 
-async function issueOAuth(base, mode, owner) {
-  const registration = await request(base, "/register", { method: "POST", headers: { "content-type": "application/json" },
-    body: JSON.stringify({ client_name: clientName(mode), redirect_uris: ["http://127.0.0.1/callback"],
+function registerClient(base, name, redirects) {
+  return request(base, "/register", { method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ client_name: name, redirect_uris: redirects,
       grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" }) });
+}
+
+async function checkGeminiRegistration(base) {
+  const redirects = ["oauth-redirect.googleusercontent.com", "oauth-redirect-sandbox.googleusercontent.com",
+    "oauth-redirect-test.googleusercontent.com"].flatMap((host) =>
+    ["r", "a"].map((prefix) => `https://${host}/${prefix}/synthetic-client`));
+  const register = (uris) => registerClient(base, "Gemini regression fixture", uris);
+  await check("oauth/gemini-all-documented-callbacks-accepted", async () => {
+    const response = await register(redirects);
+    assert.equal(response.status, 201, "Gemini DCR must accept all six callbacks");
+    const client = await response.json();
+    assert.deepEqual(client.redirect_uris, redirects);
+    assert.equal(client.token_endpoint_auth_method, "none");
+    return { redirectCount: redirects.length };
+  });
+  for (const [label, host] of [["unrelated", "unrelated.example"],
+    ["lookalike", "oauth-redirect.googleusercontent.com.example"]]) {
+    await check(`oauth/gemini-${label}-callback-rejected`, async () => {
+      const response = await register([...redirects, `https://${host}/r/synthetic-client`]);
+      assert.equal(response.status, 400);
+      assert.equal((await response.json()).error, "invalid_request");
+    });
+  }
+}
+
+async function issueOAuth(base, mode, owner) {
+  const registration = await registerClient(base, clientName(mode), ["http://127.0.0.1/callback"]);
   assert.equal(registration.status, 201, "DCR status");
   const client = await registration.json();
   assert.equal(typeof client.client_id, "string");
@@ -605,6 +637,7 @@ async function worker(mode) {
       assert.equal(response.status, 200);
       assert.equal((await response.json()).ok, true);
     });
+    if (mode === "claude") await checkGeminiRegistration(config.publicBaseUrl);
     const token = await check("oauth/dcr-consent-pkce-refresh", () => issueOAuth(config.publicBaseUrl, mode, owner));
     // Secret return values are never included in artifacts.
     const oauthCheck = checks.find((item) => item.name === "oauth/dcr-consent-pkce-refresh");
