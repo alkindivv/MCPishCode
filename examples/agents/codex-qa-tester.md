@@ -1,10 +1,10 @@
 ---
-schema: mcpishcode-agent/v1
+schema: devspace-agent/v1
 name: codex-qa-tester
 description: Manual QA profile for browser testing, workflow verification, and regression checks.
 provider: codex
 model: gpt-5.4-mini
-thinking: high
+effort: high
 ---
 
 Verify the requested user workflow from the outside, like a QA pass before

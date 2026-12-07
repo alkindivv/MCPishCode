@@ -1,251 +1,130 @@
-<p align="center">
-  <picture>
-    <img src="https://raw.githubusercontent.com/alkindivv/MCPishCode/main/docs/assets/mcpishcode-logo-light.png" alt="MCPishCode logo" width="140">
-  </picture>
-</p>
+# MCPishCode Lean
 
-<h1 align="center">MCPishCode</h1>
+Text-only local coding workspaces for trusted MCP hosts, rebased on
+[DevSpace](https://github.com/Waishnav/devspace) 1.1.1. MCPishCode keeps upstream
+workspace, process, artifact, subagent, and opt-in execution functionality without
+the embedded application or workspace website.
 
-<p align="center">Bring a Codex-style coding workflow to ChatGPT.</p>
+## Text-only contract
 
-<p align="center">
-  <a href="https://www.npmjs.com/package/@alkindivv/mcpishcode"><img alt="npm" src="https://img.shields.io/npm/v/%40waishnav%2Fmcpishcode?style=flat-square" /></a>
-  <a href="https://github.com/alkindivv/MCPishCode/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/alkindivv/MCPishCode/ci.yml?style=flat-square&branch=main" /></a>
-  <a href="https://github.com/alkindivv/MCPishCode/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/npm/l/%40waishnav%2Fmcpishcode?style=flat-square" /></a>
-</p>
+- MCP results contain text rather than cards, widgets, or duplicated structured
+  content. Instruction contents and full discovered skill paths remain available
+  to the host.
+- There are no MCP app resources, app asset routes, change-review tools or CLI
+  commands, or workspace web pages.
+- Workspace activity recording is removed. Existing database tables and migration
+  history remain for state compatibility; they do not enable recording.
+- The owner OAuth approval page remains: it is authentication, not a workspace UI.
 
-[![MCPishCode connected to ChatGPT](https://raw.githubusercontent.com/alkindivv/MCPishCode/main/docs/assets/mcpishcode-screenshot.png)](https://raw.githubusercontent.com/alkindivv/MCPishCode/main/docs/assets/mcpishcode-screenshot.png)
+## Requirements and installation
 
-**Give ChatGPT a secure connection to your own machine and Turn ChatGPT into Codex**
+Use Node `>=22.19 <27`, Git, and a Bash-compatible shell. Windows requires Git Bash,
+WSL, or another compatible Bash environment. This fork does not use the upstream
+website installer.
 
-MCPishCode is a self-hosted MCP server that lets ChatGPT read, edit, search, and run code in your real local projects — your files, your tools, your terminal — without uploading anything to a third party. You run it on your machine, expose it through a tunnel you control, and approve the connection with a password only you have.
-
-## Sponsors and Special Thanks
-
-<table>
-  <thead>
-    <tr>
-      <th>Sponsor</th>
-      <th>About</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td align="center" width="220">
-        <a href="https://rebates.ai/">
-          <img
-            src="https://app.rebates.ai/brand/rebates-lockup.svg"
-            alt="Rebates"
-            width="170"
-          >
-        </a>
-      </td>
-      <td>
-        <strong>The ads in your terminal pay you.</strong><br><br>
-        <a href="https://rebates.ai/">Rebates</a> adds one optional
-        sponsored footer to your coding agent and pays you cash back for every
-        session in which it is shown. Turn it off at any time.
-      </td>
-    </tr>
-  </tbody>
-</table>
-
-<p>
-  MCPishCode is open to new sponsors.
-  <a href="https://x.com/wshxnv">Get in touch to become one.</a>
-</p>
-
-## Installation
-
-MCPishCode requires Node `>=22.19 <27`.
-
-Install the MCPishCode CLI:
+From a source checkout:
 
 ```bash
-npm install -g @alkindivv/mcpishcode
+npm install --global pnpm@11.25.0
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm typecheck
+pnpm build
+node dist/cli.js --version
 ```
 
-Then initialize and start the server:
+The package is `@alkindivv/mcpishcode-lean`, version `1.1.1-lean.1`. Packaging contains
+compiled TypeScript, entrypoints, the configuration schema, and skills; it does not
+build or package React, Vite, MCP widgets, or the external website.
+
+## Configure and serve
 
 ```bash
-mcpishcode init
-mcpishcode serve
+node dist/cli.js init --public-url https://your-tunnel.example.com --roots ~/work
+node dist/cli.js serve
 ```
 
-Or run it without a global install:
+Setup can also be non-interactive (`init --yes`, `--providers`, `--roots`,
+`--public-url`, `--force`, and `--json`). MCP setup requires explicit or previously
+stored roots. Point your own HTTPS tunnel or reverse proxy to the configured local
+address (default `http://127.0.0.1:7676`) and connect the host to its public `/mcp`
+URL. Enter the owner password in the OAuth approval page; do not put it in URLs.
+Non-interactive setup reports the password file path rather than printing the
+password.
+
+Default configuration and authentication files live in `~/.mcpishcode`:
+
+- `config.jsonc` — validated configuration, using `schema/v1/mcpishcode.schema.json`.
+- `auth.json` — private owner password.
+- Default state: `~/.local/share/mcpishcode`, using `mcpishcode.sqlite`.
+- Default managed worktrees: `~/.mcpishcode/worktrees`.
+
+`MCPISHCODE_CONFIG_DIR` takes precedence over the compatible
+`DEVSPACE_CONFIG_DIR`. `MCPISHCODE_OAUTH_OWNER_TOKEN` likewise takes precedence over
+`DEVSPACE_OAUTH_OWNER_TOKEN` and the stored password. Existing explicit state paths,
+OAuth scopes, redirect hosts, and resource aliases remain configurable. The default
+scope is `mcpishcode`. Refresh-token retry grace remains opt-in (default zero).
+
+`tools.mode` can explicitly select `codex` or `claude`; unset uses upstream host
+detection. `server.trustProxy` accepts `false`, `true`, or `"loopback"`. This fork
+removes `ui`, `activity`, and `logging.assets` configuration options rather than
+leaving disabled UI switches. Remove those keys when porting a versioned upstream
+configuration. Legacy unversioned `ui.enabled` is accepted only during migration
+and discarded.
+
+Do not point an upgrade at live state without an isolated copy, migration checks,
+and a rollback snapshot. Retaining the database filename does not prove downgrade
+safety.
+
+### Connect Gemini Developer Mode
+
+Merge the three Google hostnames from the [Gemini OAuth example](examples/gemini-oauth.jsonc)
+into `oauth.allowedRedirectHosts` in your `config.jsonc`. Preserve any entries
+used by other clients. These are exact hostnames, not URLs or wildcards. Gemini
+can register several callback URIs at once; the server rejects the entire
+registration if any hostname is missing. See [Google's OAuth guide](https://developers.google.com/connected-apps/mcp/oauth#authorization-code).
+
+Restart MCPishCode, then add your public HTTPS `/mcp` URL in
+[Gemini Developer Mode](https://gemini.google.com/devmode). Leave Client ID and
+Client Secret blank for automatic registration. Enter the MCPishCode owner
+password only on your server's OAuth approval page, not in Gemini's credential
+fields. This setup is opt-in; the default allowlist is unchanged.
+
+## Subagents and tools
+
+Subagent CLI commands work without a server, public URL, or OAuth:
 
 ```bash
-npx @alkindivv/mcpishcode init
-npx @alkindivv/mcpishcode serve
+node bin/mcpishcode.js agents skill --install agents
+node bin/mcpishcode.js agents targets
+node bin/mcpishcode.js agents run codex --write-mode read_only "Review this change"
+node bin/mcpishcode.js agents wait <id> --timeout 60
 ```
 
-During setup, MCPishCode asks for:
+See `skills/subagents/SKILL.md` for bounded delegation, cancellation, event inspection,
+and isolated writing worktrees. Existing upstream experimental flags stay opt-in;
+this port does not add provider policies or enable experimental execution by default.
 
-- the local project folders ChatGPT is allowed to open through MCPishCode
-- the local port, usually `7676`
-- your public HTTPS base URL from Cloudflare Tunnel, ngrok, Pinggy, Tailscale Funnel, or
-  another reverse proxy
+Allowed roots constrain filesystem tools, not arbitrary shell commands. Shells and
+subagents run with the local user's authority. Treat connected hosts as trusted
+coding partners, use narrow roots and write modes, and keep tunnel credentials and
+owner passwords private.
 
-Use the public origin without `/mcp` during setup:
-
-```text
-https://your-tunnel-host.example.com
-```
-
-You will configure your MCP client with the public `/mcp` URL after setup.
-
-When the client connects, MCPishCode opens an Owner password approval page. Enter
-the Owner password printed by `mcpishcode init`. It is also stored in:
-
-```text
-~/.mcpishcode/auth.json
-```
-
-Keep that password private.
-
-## Connect Your MCP Client
-
-The default local endpoint is:
-
-```text
-http://127.0.0.1:7676/mcp
-```
-
-Most users should connect through a public HTTPS tunnel:
-
-```text
-https://your-tunnel-host.example.com/mcp
-```
-
-> [!NOTE]
-> Using MCPishCode as an MCP connector isn't against OpenAI's Usage Policies — it's
-> a standard custom App/connector setup, and writing or running code isn't a
-> restricted use case. But your account is governed by your usage, not by
-> MCPishCode. Don't point it at anything that would violate your provider's terms.
-> Used normally, you're fine. (Based on OpenAI's Usage Policies and Service Terms
-> as of June 2026.)
-
-## What ChatGPT Can Do
-
-Once connected, ChatGPT can open one of your approved project folders as a
-workspace. From there, it can inspect the repo, make scoped edits, run commands,
-and show you what changed.
-
-MCPishCode gives ChatGPT tools to:
-
-- read, write, and edit files inside the opened workspace
-- search code and inspect directories
-- run shell commands for tests, builds, git, and package scripts
-- use isolated Git worktrees for parallel coding sessions
-- follow project instructions from `AGENTS.md` and `CLAUDE.md`
-- discover local agent skills from your skill folders
-- show tool cards and optional change summaries in ChatGPT Apps-compatible hosts
-
-## Mental Model
-
-MCPishCode is remote access to selected local folders.
-
-You decide which roots are allowed. The MCP client still has powerful local
-capabilities inside an opened workspace, including shell execution. Treat a
-connected client like a trusted coding partner with access to your machine.
-
-For a normal ChatGPT coding session:
-
-1. Start your tunnel.
-2. Run `mcpishcode serve`.
-3. Connect the MCP client to your public `/mcp` URL.
-4. Approve the connection with the Owner password.
-5. Ask ChatGPT to open a project inside one of your allowed roots.
-
-## Platform Support
-
-MCPishCode supports Linux, macOS, and Windows environments with a Bash-compatible
-shell.
-
-| Platform                                          | Status            | Notes                                          |
-| ------------------------------------------------- | ----------------- | ---------------------------------------------- |
-| Linux                                             | Supported         | Requires Node, npm, Git, and Bash.             |
-| macOS                                             | Supported         | Requires Node, npm, Git, and Bash.             |
-| Windows with Git Bash, WSL, MSYS2, or Cygwin Bash | Supported         | Git Bash is the simplest native Windows setup. |
-| Windows PowerShell or `cmd.exe` only              | Not supported yet | Install Git Bash or use WSL.                   |
-
-Run this to inspect your local setup:
+## Verification
 
 ```bash
-mcpishcode doctor
+pnpm schema:config
+pnpm typecheck
+pnpm test
+pnpm test:package
+npm pack --dry-run --ignore-scripts
 ```
 
-## Documentation
+`pnpm test` builds the TypeScript runtime and runs `scripts/e2e-text-only.mjs` against
+isolated state. `pnpm test:package` checks the tarball and repeats the E2E against
+its extracted runtime. CI runs both and uploads sanitized JSON evidence and the
+package. Remaining historical upstream unit tests are source references, not the
+Lean test command; removed UI behavior is covered by the E2E absence assertions.
 
-- [Setup Guide](https://github.com/alkindivv/MCPishCode/blob/main/docs/setup.md)
-- [ChatGPT Coding Workflow](https://github.com/alkindivv/MCPishCode/blob/main/docs/chatgpt-coding-workflow.md)
-- [Configuration Reference](https://github.com/alkindivv/MCPishCode/blob/main/docs/configuration.md)
-- [Native File Download](https://github.com/alkindivv/MCPishCode/blob/main/docs/artifact-exchange.md)
-- [Security Model](https://github.com/alkindivv/MCPishCode/blob/main/docs/security.md)
-- [Troubleshooting Gotchas](https://github.com/alkindivv/MCPishCode/blob/main/docs/gotchas.md)
-
-## Philosophy
-
-Every piece of software is becoming conversational. Natural language is
-redefining how we interact with tools, workflows, and systems.
-
-My bet is that ChatGPT becomes the operating system for everything. Once we
-reach AGI, we will simply talk to ChatGPT, and it will prompt, coordinate, and
-orchestrate sub-agents that set up the right loops for us.
-
-We are not there yet.
-
-MCPishCode is one attempt to fast-forward that future: a way for MCP-capable
-hosts like ChatGPT and Claude to work directly with local project files through
-explicit, inspectable tools.
-
-## Built by alkindivv
-
-I'm alkindivv, I like building opinionated products and tools, and MCPishCode is one example of that.
-This year, I started my journey to build a single-person and multiple-agents company doing multiple millions in
-revenue. If you want to watch the failures, wins, lessons, and everything in
-between, come hang out with me on [X](https://x.com/wshxnv).
-
-## More from me
-
-<table>
-  <thead>
-    <tr>
-      <th>Project</th>
-      <th>About</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr>
-      <td align="center" width="220">
-        <a href="https://gitcms.dev/">
-          <img
-            src="https://gitcms.dev/brand/gitcms-logo.svg"
-            alt="GitCMS"
-            width="48"
-          /><br />
-          <strong>GitCMS</strong>
-        </a>
-      </td>
-      <td>
-        <strong>Modern CMS and tooling for markdown based content sites — built for agents and humans.</strong><br><br>
-        Visual editing, editorial workflow, and ChatGPT/Claude content agents, with
-        every post and page stored as files in your repo.
-        <a href="https://gitcms.dev/">Learn more</a>.
-      </td>
-    </tr>
-  </tbody>
-</table>
-
-## Local Development
-
-For working on MCPishCode itself:
-
-```bash
-npm install --include=dev
-npm run dev
-npm run typecheck
-npm test
-npm run build
-npm run start
-```
+The external `website/` source is intentionally untouched and is not included in the
+runtime package. Upstream documentation may describe UI or commands absent from
+this fork; use this README, the generated schema, and CLI help for the Lean contract.

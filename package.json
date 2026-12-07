@@ -1,21 +1,27 @@
 {
-  "name": "@alkindivv/mcpishcode",
-  "version": "1.0.5",
-  "description": "Local coding workspace exposed through an MCP server.",
+  "name": "@alkindivv/mcpishcode-lean",
+  "version": "1.1.1-lean.1",
+  "description": "Text-only local coding workspaces exposed through an MCP server.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/alkindivv/MCPishCode.git"
+  },
   "type": "module",
   "main": "dist/server.js",
   "engines": {
     "node": ">=22.19 <27"
   },
+  "packageManager": "pnpm@11.25.0",
   "bin": {
-    "mcpishcode": "dist/cli.js"
+    "mcpishcode": "bin/mcpishcode.js",
+    "mcpishcode-agentd": "bin/mcpishcode-agentd.js"
   },
   "files": [
+    "bin",
     "dist",
-    "docs",
-    "examples",
-    "scripts",
+    "schema",
     "skills",
+    "examples/gemini-oauth.jsonc",
     "README.md"
   ],
   "publishConfig": {
@@ -23,49 +29,52 @@
   },
   "scripts": {
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
-    "build": "npm run clean && npm run build:app && tsc -p tsconfig.build.json",
-    "build:app": "vite build",
-    "dev": "node scripts/dev-server.mjs",
-    "postinstall": "node scripts/fix-node-pty-permissions.mjs",
-    "start": "node dist/cli.js serve",
-    "test": "tsx src/config.test.ts && tsx src/incoming-artifacts.test.ts && tsx src/artifact-download.test.ts && tsx src/ui/card-types.test.ts && tsx src/ui/patch-display.test.ts && tsx src/ui/tool-display.test.ts && tsx src/apply-patch.test.ts && tsx src/process-platform.test.ts && tsx src/process-sessions.test.ts && tsx src/mcp-sessions.test.ts && tsx src/server-shutdown.test.ts && tsx src/local-agent-runtime.test.ts && tsx src/local-agent-adapters.test.ts && tsx src/local-agent-availability.test.ts && tsx src/local-agent-profiles.test.ts && tsx src/local-agent-targets.test.ts && tsx src/local-agent-store.test.ts && tsx src/roots.test.ts && tsx src/skills.test.ts && tsx src/workspaces.test.ts && tsx src/review-checkpoints.test.ts && tsx src/oauth-store.test.ts && tsx src/cli.test.ts",
-    "typecheck": "tsc -p tsconfig.json --noEmit"
+    "build": "pnpm clean && tsc -p tsconfig.build.json",
+    "dev": "tsx scripts/dev.ts",
+    "dev:seed": "tsx scripts/dev-state.ts seed",
+    "dev:reset": "tsx scripts/dev-state.ts reset",
+    "prepack": "pnpm build",
+    "schema:config": "tsx scripts/generate-config-schema.ts",
+    "start": "node --import ./bin/silence-sqlite-warning.js dist/cli.js serve",
+    "test": "pnpm build && node scripts/e2e-text-only.mjs",
+    "test:e2e": "pnpm test",
+    "test:package": "node scripts/e2e-package.mjs",
+    "typecheck": "tsc -p tsconfig.build.json --noEmit"
   },
   "keywords": [],
   "author": "",
   "license": "MIT",
   "dependencies": {
     "@agentclientprotocol/sdk": "^1.1.0",
-    "@anthropic-ai/claude-agent-sdk": "^0.3.200",
+    "@anthropic-ai/claude-agent-sdk": "0.3.200",
+    "@anthropic-ai/sandbox-runtime": "0.0.71",
     "@clack/prompts": "^1.5.1",
-    "@earendil-works/pi-coding-agent": "^0.80.3",
-    "@modelcontextprotocol/ext-apps": "^1.7.2",
+    "@earendil-works/pi-codemode": "1.1.0",
+    "@earendil-works/pi-coding-agent": "^0.80.10",
+    "@modelcontextprotocol/node": "^2.0.0",
     "@modelcontextprotocol/sdk": "^1.29.0",
-    "@openai/codex-sdk": "^0.142.5",
-    "@opencode-ai/sdk": "^1.17.13",
-    "@pierre/diffs": "^1.2.5",
-    "better-sqlite3": "^12.10.0",
+    "@modelcontextprotocol/server": "^2.0.0",
+    "@opencode-ai/sdk": "1.17.13",
+    "@opencode/client": "2.0.18",
+    "ajv": "^8.20.0",
+    "better-result": "^2.10.0",
+    "cross-spawn": "^7.0.6",
     "diff": "^8.0.3",
-    "drizzle-orm": "^0.45.2",
+    "drizzle-orm": "1.0.0-rc.5",
     "express": "^5.2.1",
-    "lucide": "^1.24.0",
-    "react": "^19.2.6",
-    "react-dom": "^19.2.6",
+    "jsonc-parser": "^3.3.1",
+    "koffi": "3.2.1",
+    "quickjs-emscripten": "^0.32.0",
     "semver": "^7.8.4",
     "yaml": "^2.9.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {
-    "@types/better-sqlite3": "^7.6.13",
     "@types/express": "^5.0.6",
     "@types/node": "^25.9.1",
-    "@types/react": "^19.2.15",
-    "@types/react-dom": "^19.2.3",
     "@types/semver": "^7.7.1",
-    "@vitejs/plugin-react": "^6.0.2",
     "tsx": "^4.22.3",
-    "typescript": "^6.0.3",
-    "vite": "^8.0.14"
+    "typescript": "^6.0.3"
   },
   "overrides": {
     "protobufjs": "7.6.4",
@@ -73,6 +82,6 @@
     "undici": "8.5.0"
   },
   "optionalDependencies": {
-    "node-pty": "^1.1.0"
+    "@lydell/node-pty": "1.2.0-beta.18"
   }
 }
