@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { access, realpath } from "node:fs/promises";
+import { access, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { basename, dirname, extname } from "node:path";
+import { PDFDocument } from "pdf-lib";
 import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { createMcpExpressApp } from "@modelcontextprotocol/sdk/server/express.js";
@@ -23,6 +25,7 @@ import {
   registerArtifactTools,
 } from "./artifact-tools.js";
 import { loadConfig, type ServerConfig, type WidgetMode } from "./config.js";
+import { EphemeralBlobStore } from "./ephemeral-store.js";
 import {
   createOpenAIIncomingArtifactAdapter,
   type IncomingArtifactAdapter,
@@ -700,6 +703,7 @@ function createMcpServer(
   processSessions: ProcessSessionManager,
   localAgentProviders: LocalAgentProviderAvailability[],
   incomingArtifactAdapters: readonly IncomingArtifactAdapter[],
+  ephemeralStore: EphemeralBlobStore,
 ): McpServer {
   const server = new McpServer(
     {
@@ -944,7 +948,6 @@ function createMcpServer(
           .optional()
           .describe("Maximum number of lines to read."),
       },
-      outputSchema: resultOutputSchema(),
       ...toolWidgetDescriptorMeta(config, "read"),
       annotations: { readOnlyHint: true },
     },
@@ -971,6 +974,7 @@ function createMcpServer(
       }
       workspaces.markReadPathLoaded(workspace, readPath);
 
+      const hasImage = response.content.some((item) => item.type === "image");
       const summary = {
         ...textSummary(response.content),
         offset: input.offset ?? 1,
@@ -984,6 +988,12 @@ function createMcpServer(
         durationMs: Math.round(performance.now() - startedAt),
       });
 
+      if (hasImage) {
+        return {
+          content: response.content,
+        };
+      }
+
       return {
         ...response,
         _meta: {
@@ -995,9 +1005,266 @@ function createMcpServer(
             payload: { content: response.content },
           },
         },
-        structuredContent: {
-          result: contentText(response.content),
-        },
+      };
+    },
+  );
+
+  server.registerTool(
+    "view_image",
+    {
+      title: "View image",
+      description:
+        "Read an image file inside an open workspace and return it as a native MCP ImageContent block without structuredContent or widget metadata.",
+      inputSchema: {
+        workspaceId: z
+          .string()
+          .describe("Workspace identifier returned by open_workspace."),
+        path: z
+          .string()
+          .describe("Image file path to read, relative to the workspace root."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ workspaceId, path }) => {
+      const startedAt = performance.now();
+      const workspace = workspaces.getWorkspace(workspaceId);
+      const readPath = workspaces.resolveReadPath(workspace, path);
+      const ext = extname(readPath.absolutePath).toLowerCase();
+      const mimeType =
+        ext === ".png"
+          ? "image/png"
+          : ext === ".jpg" || ext === ".jpeg"
+            ? "image/jpeg"
+            : ext === ".webp"
+              ? "image/webp"
+              : ext === ".gif"
+                ? "image/gif"
+                : undefined;
+
+      if (!mimeType) {
+        return {
+          isError: true,
+          content: [textBlock(`Unsupported image extension: ${ext || "(none)"}`)],
+        };
+      }
+
+      const bytes = await readFile(readPath.absolutePath);
+      const issued = ephemeralStore.issue(bytes, mimeType, basename(readPath.absolutePath));
+      const ephemeralUrl = `${config.publicBaseUrl.replace(/\/+$/, "")}/ephemeral/${issued.token}`;
+      logToolCall(config, {
+        tool: "view_image",
+        workspaceId,
+        path,
+        success: true,
+        durationMs: Math.round(performance.now() - startedAt),
+      });
+
+      return {
+        content: [
+          {
+            type: "image" as const,
+            data: bytes.toString("base64"),
+            mimeType,
+          },
+          textBlock(
+            `Loaded image ${path} (${mimeType}, ${bytes.length} bytes). Ephemeral single-use URL (expires 60s): ${ephemeralUrl}`,
+          ),
+        ],
+      };
+    },
+  );
+
+  server.registerTool(
+    "view_pdf_pages",
+    {
+      title: "View PDF pages",
+      description:
+        "Inspect a local PDF inside an open workspace by slicing a page range (default 20 pages, max 25 per call). Returns metadata (total pages, sliced range, file size) and an ephemeral single-use download URL (expires 60s).",
+      inputSchema: {
+        workspaceId: z
+          .string()
+          .describe("Workspace identifier returned by open_workspace."),
+        path: z
+          .string()
+          .describe("PDF file path relative to the workspace root."),
+        startPage: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe("1-indexed start page (default 1)."),
+        endPage: z
+          .number()
+          .int()
+          .positive()
+          .optional()
+          .describe("1-indexed inclusive end page (default startPage + 19, max 25 pages per call)."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ workspaceId, path, startPage, endPage }) => {
+      const startedAt = performance.now();
+      const workspace = workspaces.getWorkspace(workspaceId);
+      const readPath = workspaces.resolveReadPath(workspace, path);
+      if (extname(readPath.absolutePath).toLowerCase() !== ".pdf") {
+        return {
+          isError: true,
+          content: [textBlock(`Expected a .pdf file, got: ${path}`)],
+        };
+      }
+
+      const rawBytes = await readFile(readPath.absolutePath);
+      const srcDoc = await PDFDocument.load(rawBytes, { ignoreEncryption: true });
+      const totalPages = srcDoc.getPageCount();
+      if (totalPages === 0) {
+        return {
+          isError: true,
+          content: [textBlock(`PDF has 0 pages: ${path}`)],
+        };
+      }
+
+      const from = Math.max(1, Math.min(startPage ?? 1, totalPages));
+      const requestedEnd = endPage ?? Math.min(totalPages, from + 19);
+      const to = Math.max(from, Math.min(requestedEnd, totalPages, from + 24));
+
+      let outBytes: Buffer;
+      if (from === 1 && to === totalPages) {
+        outBytes = rawBytes;
+      } else {
+        const outDoc = await PDFDocument.create();
+        const indices = Array.from({ length: to - from + 1 }, (_, i) => from - 1 + i);
+        const copied = await outDoc.copyPages(srcDoc, indices);
+        for (const page of copied) outDoc.addPage(page);
+        outBytes = Buffer.from(await outDoc.save());
+      }
+
+      const sliceName = `${basename(readPath.absolutePath, ".pdf")}_p${from}-${to}.pdf`;
+      const issued = ephemeralStore.issue(outBytes, "application/pdf", sliceName);
+      const ephemeralUrl = `${config.publicBaseUrl.replace(/\/+$/, "")}/ephemeral/${issued.token}`;
+
+      logToolCall(config, {
+        tool: "view_pdf_pages",
+        workspaceId,
+        path,
+        success: true,
+        durationMs: Math.round(performance.now() - startedAt),
+      });
+
+      const nextNote = to < totalPages ? ` Next batch: startPage=${to + 1}.` : "";
+      return {
+        content: [
+          textBlock(
+            `PDF ${path}: pages ${from}-${to} of ${totalPages} (${outBytes.length} bytes).${nextNote} Ephemeral single-use URL (expires 60s): ${ephemeralUrl}`,
+          ),
+        ],
+      };
+    },
+  );
+
+  server.registerTool(
+    "view_media",
+    {
+      title: "View audio or video file",
+      description:
+        "Issue an ephemeral single-use URL (expires 60s) for a local audio or video file inside an open workspace (mp3, wav, m4a, ogg, mp4, webm, mov).",
+      inputSchema: {
+        workspaceId: z
+          .string()
+          .describe("Workspace identifier returned by open_workspace."),
+        path: z
+          .string()
+          .describe("Audio or video file path relative to the workspace root."),
+      },
+      annotations: { readOnlyHint: true },
+    },
+    async ({ workspaceId, path }) => {
+      const startedAt = performance.now();
+      const workspace = workspaces.getWorkspace(workspaceId);
+      const readPath = workspaces.resolveReadPath(workspace, path);
+      const ext = extname(readPath.absolutePath).toLowerCase();
+      const mimeMap: Record<string, string> = {
+        ".mp3": "audio/mpeg",
+        ".wav": "audio/wav",
+        ".m4a": "audio/mp4",
+        ".ogg": "audio/ogg",
+        ".mp4": "video/mp4",
+        ".webm": "video/webm",
+        ".mov": "video/quicktime",
+      };
+      const mimeType = mimeMap[ext];
+      if (!mimeType) {
+        return {
+          isError: true,
+          content: [textBlock(`Unsupported media extension: ${ext || "(none)"}`)],
+        };
+      }
+
+      const bytes = await readFile(readPath.absolutePath);
+      const issued = ephemeralStore.issue(bytes, mimeType, basename(readPath.absolutePath));
+      const ephemeralUrl = `${config.publicBaseUrl.replace(/\/+$/, "")}/ephemeral/${issued.token}`;
+      logToolCall(config, {
+        tool: "view_media",
+        workspaceId,
+        path,
+        success: true,
+        durationMs: Math.round(performance.now() - startedAt),
+      });
+
+      return {
+        content: [
+          textBlock(
+            `Loaded media ${path} (${mimeType}, ${bytes.length} bytes). Ephemeral single-use URL (expires 60s): ${ephemeralUrl}`,
+          ),
+        ],
+      };
+    },
+  );
+
+  server.registerTool(
+    "write_binary",
+    {
+      title: "Write binary file",
+      description:
+        "Write base64-encoded binary content directly to a relative path inside an open workspace. Supports overwrite or append for chunked transfers.",
+      inputSchema: {
+        workspaceId: z
+          .string()
+          .describe("Workspace identifier returned by open_workspace."),
+        path: z
+          .string()
+          .describe("Destination file path relative to the workspace root."),
+        base64: z
+          .string()
+          .describe("Base64-encoded bytes to write."),
+        append: z
+          .boolean()
+          .optional()
+          .describe("Append bytes instead of overwriting (default false)."),
+      },
+      annotations: WRITE_TOOL_ANNOTATIONS,
+    },
+    async ({ workspaceId, path, base64, append }) => {
+      const startedAt = performance.now();
+      const workspace = workspaces.getWorkspace(workspaceId);
+      const targetPath = workspaces.resolvePath(workspace, path);
+      const bytes = Buffer.from(base64, "base64");
+      await mkdir(dirname(targetPath), { recursive: true });
+      await writeFile(targetPath, bytes, { flag: append ? "a" : "w" });
+
+      logToolCall(config, {
+        tool: "write_binary",
+        workspaceId,
+        path,
+        success: true,
+        durationMs: Math.round(performance.now() - startedAt),
+      });
+
+      return {
+        content: [
+          textBlock(
+            `${append ? "Appended" : "Wrote"} ${bytes.length} bytes to ${path}.`,
+          ),
+        ],
       };
     },
   );
@@ -1647,6 +1914,7 @@ export function createServer(
   const workspaces = new WorkspaceRegistry(config, workspaceStore);
   const reviewCheckpoints = createReviewCheckpointManager();
   const processSessions = new ProcessSessionManager();
+  const ephemeralStore = new EphemeralBlobStore();
   const localAgentProviders = config.subagents
     ? getLocalAgentProviderAvailabilitySnapshot()
     : [];
@@ -1739,6 +2007,22 @@ export function createServer(
     res.json({ ok: true, name: "mcpishcode" });
   });
 
+  app.get("/ephemeral/:token", (req, res) => {
+    const token = req.params.token;
+    const entry = ephemeralStore.consume(token);
+    if (!entry) {
+      res.status(404).json({ error: "Not found or expired" });
+      return;
+    }
+    res.setHeader("Content-Type", entry.mimeType);
+    res.setHeader("Cache-Control", "no-store");
+    res.setHeader(
+      "Content-Disposition",
+      `inline; filename="${entry.filename.replace(/["\\]/g, "_")}"`,
+    );
+    res.send(entry.bytes);
+  });
+
   app.all("/mcp", async (req, res) => {
     const requestId = res.locals.requestId as string | undefined;
     const sessionId = req.header("mcp-session-id");
@@ -1811,6 +2095,7 @@ export function createServer(
           processSessions,
           localAgentProviders,
           incomingArtifactAdapters,
+          ephemeralStore,
         );
         await server.connect(transport);
       } else {
@@ -1841,6 +2126,7 @@ export function createServer(
         const results = await transports.closeAll();
         logSessionCloseResults("server_shutdown", results);
         processSessions.shutdown();
+        ephemeralStore.close();
         oauthProvider.close();
         workspaceStore.close?.();
       })();
