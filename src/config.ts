@@ -9,6 +9,9 @@ export type ToolMode = "minimal" | "full" | "codex" | "gemini";
 export type WidgetMode = "off" | "changes" | "full";
 const DEFAULT_OAUTH_ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
 const DEFAULT_OAUTH_REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
+const DEFAULT_GEMINI_OAUTH_ACCESS_TOKEN_TTL_SECONDS = 90 * 24 * 60 * 60;
+const DEFAULT_GEMINI_OAUTH_REFRESH_TOKEN_TTL_SECONDS = 180 * 24 * 60 * 60;
+const DEFAULT_OAUTH_REFRESH_TOKEN_GRACE_SECONDS = 360;
 const DEFAULT_ARTIFACT_MAX_FILE_BYTES = 100 * 1024 * 1024;
 
 export interface ServerConfig {
@@ -143,6 +146,22 @@ function parsePositiveInteger(
   return parsed;
 }
 
+function parseNonNegativeInteger(
+  value: string | undefined,
+  fallback: number,
+  name: string,
+  max = Number.MAX_SAFE_INTEGER,
+): number {
+  if (value === undefined || value === "") return fallback;
+
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < 0 || parsed > max) {
+    throw new Error(`Invalid ${name}: ${value}`);
+  }
+
+  return parsed;
+}
+
 function parseLoggingConfig(env: NodeJS.ProcessEnv): LoggingConfig {
   return {
     level: parseLogLevel(env.MCPISHCODE_LOG_LEVEL),
@@ -173,18 +192,34 @@ function parseRequiredSecret(value: string | undefined, name: string): string {
   return secret;
 }
 
-function parseOAuthConfig(env: NodeJS.ProcessEnv, ownerToken: string | undefined): OAuthConfig {
+function parseOAuthConfig(
+  env: NodeJS.ProcessEnv,
+  ownerToken: string | undefined,
+  toolMode: ToolMode,
+): OAuthConfig {
+  const defaultAccessTtl = toolMode === "gemini"
+    ? DEFAULT_GEMINI_OAUTH_ACCESS_TOKEN_TTL_SECONDS
+    : DEFAULT_OAUTH_ACCESS_TOKEN_TTL_SECONDS;
+  const defaultRefreshTtl = toolMode === "gemini"
+    ? DEFAULT_GEMINI_OAUTH_REFRESH_TOKEN_TTL_SECONDS
+    : DEFAULT_OAUTH_REFRESH_TOKEN_TTL_SECONDS;
+
   return {
     ownerToken: parseRequiredSecret(env.MCPISHCODE_OAUTH_OWNER_TOKEN ?? ownerToken, "MCPISHCODE_OAUTH_OWNER_TOKEN"),
     accessTokenTtlSeconds: parsePositiveInteger(
       env.MCPISHCODE_OAUTH_ACCESS_TOKEN_TTL_SECONDS,
-      DEFAULT_OAUTH_ACCESS_TOKEN_TTL_SECONDS,
+      defaultAccessTtl,
       "MCPISHCODE_OAUTH_ACCESS_TOKEN_TTL_SECONDS",
     ),
     refreshTokenTtlSeconds: parsePositiveInteger(
       env.MCPISHCODE_OAUTH_REFRESH_TOKEN_TTL_SECONDS,
-      DEFAULT_OAUTH_REFRESH_TOKEN_TTL_SECONDS,
+      defaultRefreshTtl,
       "MCPISHCODE_OAUTH_REFRESH_TOKEN_TTL_SECONDS",
+    ),
+    refreshTokenGraceSeconds: parseNonNegativeInteger(
+      env.MCPISHCODE_OAUTH_REFRESH_TOKEN_GRACE_SECONDS,
+      DEFAULT_OAUTH_REFRESH_TOKEN_GRACE_SECONDS,
+      "MCPISHCODE_OAUTH_REFRESH_TOKEN_GRACE_SECONDS",
     ),
     scopes: parseStringList(env.MCPISHCODE_OAUTH_SCOPES, ["mcpishcode"]),
     allowedRedirectHosts: parseStringList(env.MCPISHCODE_OAUTH_ALLOWED_REDIRECT_HOSTS, [
@@ -223,14 +258,16 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ServerConfig {
     ...(files.config.allowedHosts ?? []),
   ];
 
+  const toolMode = parseToolMode(env);
+
   return {
     host,
     port,
-    oauth: parseOAuthConfig(env, files.auth.ownerToken),
+    oauth: parseOAuthConfig(env, files.auth.ownerToken, toolMode),
     allowedRoots: parseAllowedRoots(env.MCPISHCODE_ALLOWED_ROOTS ?? files.config.allowedRoots),
     allowedHosts: parseAllowedHosts(env.MCPISHCODE_ALLOWED_HOSTS, derivedAllowedHosts),
     publicBaseUrl,
-    toolMode: parseToolMode(env),
+    toolMode,
     widgets: parseWidgetMode(env.MCPISHCODE_WIDGETS),
     stateDir: resolve(expandHomePath(env.MCPISHCODE_STATE_DIR ?? files.config.stateDir ?? defaultStateDir())),
     worktreeRoot: resolve(expandHomePath(env.MCPISHCODE_WORKTREE_ROOT ?? files.config.worktreeRoot ?? defaultWorktreeRoot())),

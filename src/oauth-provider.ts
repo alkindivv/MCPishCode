@@ -16,6 +16,7 @@ export interface OAuthConfig {
   ownerToken: string;
   accessTokenTtlSeconds: number;
   refreshTokenTtlSeconds: number;
+  refreshTokenGraceSeconds?: number;
   scopes: string[];
   allowedRedirectHosts: string[];
 }
@@ -301,6 +302,7 @@ export class SingleUserOAuthProvider implements OAuthServerProvider {
         },
       },
       consumedRefreshTokenHash,
+      this.config.refreshTokenGraceSeconds ?? 0,
     );
     if (!saved) {
       throw new InvalidGrantError("Invalid refresh token");

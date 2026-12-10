@@ -112,6 +112,20 @@ assert.deepEqual(loadConfig(baseEnv).oauth.allowedRedirectHosts, [
 ]);
 assert.equal(loadConfig(baseEnv).oauth.accessTokenTtlSeconds, 3600);
 assert.equal(loadConfig(baseEnv).oauth.refreshTokenTtlSeconds, 2592000);
+assert.equal(loadConfig(baseEnv).oauth.refreshTokenGraceSeconds, 360);
+assert.equal(
+  loadConfig({ ...baseEnv, MCPISHCODE_TOOL_MODE: "gemini" }).oauth.accessTokenTtlSeconds,
+  7776000,
+);
+assert.equal(
+  loadConfig({ ...baseEnv, MCPISHCODE_TOOL_MODE: "gemini" }).oauth.refreshTokenTtlSeconds,
+  15552000,
+);
+assert.equal(
+  loadConfig({ ...baseEnv, MCPISHCODE_OAUTH_REFRESH_TOKEN_GRACE_SECONDS: "0" }).oauth
+    .refreshTokenGraceSeconds,
+  0,
+);
 
 assert.deepEqual(
   loadConfig({ ...baseEnv, MCPISHCODE_OAUTH_SCOPES: "mcpishcode,admin" }).oauth.scopes,

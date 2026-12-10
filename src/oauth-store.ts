@@ -139,13 +139,28 @@ export class SqliteOAuthStore {
       );
   }
 
-  saveTokenPair(pair: PersistedTokenPair, consumedRefreshTokenHash?: string): boolean {
+  saveTokenPair(
+    pair: PersistedTokenPair,
+    consumedRefreshTokenHash?: string,
+    refreshGraceSeconds = 0,
+  ): boolean {
     const save = this.database.sqlite.transaction(() => {
       if (consumedRefreshTokenHash) {
-        const result = this.database.sqlite
-          .prepare("delete from oauth_refresh_tokens where token_hash = ?")
-          .run(consumedRefreshTokenHash);
-        if (result.changes !== 1) return false;
+        if (refreshGraceSeconds > 0) {
+          const now = Math.floor(Date.now() / 1000);
+          const graceExpiresAt = now + refreshGraceSeconds;
+          const result = this.database.sqlite
+            .prepare(
+              "update oauth_refresh_tokens set expires_at = min(expires_at, ?) where token_hash = ? and expires_at >= ?",
+            )
+            .run(graceExpiresAt, consumedRefreshTokenHash, now);
+          if (result.changes !== 1) return false;
+        } else {
+          const result = this.database.sqlite
+            .prepare("delete from oauth_refresh_tokens where token_hash = ?")
+            .run(consumedRefreshTokenHash);
+          if (result.changes !== 1) return false;
+        }
       }
 
       this.saveAccessToken(pair.accessTokenHash, pair.accessToken);
