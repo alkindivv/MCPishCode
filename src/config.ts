@@ -5,7 +5,7 @@ import type { LoggingConfig, LogFormat, LogLevel } from "./logger.js";
 import type { OAuthConfig } from "./oauth-provider.js";
 import { mcpishcodeAgentsDir, mcpishcodeSkillsDir, loadDevspaceFiles } from "./user-config.js";
 
-export type ToolMode = "minimal" | "full" | "codex";
+export type ToolMode = "minimal" | "full" | "codex" | "gemini";
 export type WidgetMode = "off" | "changes" | "full";
 const DEFAULT_OAUTH_ACCESS_TOKEN_TTL_SECONDS = 60 * 60;
 const DEFAULT_OAUTH_REFRESH_TOKEN_TTL_SECONDS = 30 * 24 * 60 * 60;
@@ -86,7 +86,7 @@ function parseBoolean(value: string | undefined): boolean {
 
 function parseToolMode(env: NodeJS.ProcessEnv): ToolMode {
   const mode = env.MCPISHCODE_TOOL_MODE;
-  if (mode === "minimal" || mode === "full" || mode === "codex") return mode;
+  if (mode === "minimal" || mode === "full" || mode === "codex" || mode === "gemini") return mode;
   if (mode) throw new Error(`Invalid MCPISHCODE_TOOL_MODE: ${mode}`);
 
   if (env.MCPISHCODE_MINIMAL_TOOLS !== undefined) {

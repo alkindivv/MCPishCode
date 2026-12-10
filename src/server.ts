@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { access, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
+import { access, mkdir, readdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { basename, dirname, extname } from "node:path";
 import { PDFDocument } from "pdf-lib";
 import { fileURLToPath } from "node:url";
@@ -26,6 +26,7 @@ import {
 } from "./artifact-tools.js";
 import { loadConfig, type ServerConfig, type WidgetMode } from "./config.js";
 import { EphemeralBlobStore } from "./ephemeral-store.js";
+import { git } from "./git.js";
 import {
   createOpenAIIncomingArtifactAdapter,
   type IncomingArtifactAdapter,
@@ -202,6 +203,13 @@ function serverInstructions(config: ServerConfig): string {
     return `Use MCPishCode as a local coding workspace. Call ${toolNames.openWorkspace} once per project folder or worktree and reuse its workspaceId. Use ${toolNames.read} for direct file reads, apply_patch for all file modifications, exec_command for inspection, tests, builds, and other commands, and write_stdin to poll or interact with running processes. Follow instructions returned by ${toolNames.openWorkspace}; read applicable instruction and skill files before working in their scope.${artifactInstruction}${showChangesInstruction}`;
   }
 
+  if (config.toolMode === "gemini") {
+    const geminiSkills = config.skillsEnabled
+      ? ` When ${toolNames.openWorkspace} lists available skills and a task matches one, use ${toolNames.read} on its SKILL.md path before proceeding.`
+      : "";
+    return `Use MCPishCode as a local coding workspace. Call ${toolNames.openWorkspace} once per project folder or worktree and reuse its workspaceId. Follow inline project instructions returned by ${toolNames.openWorkspace}; read nested availableAgentsFiles before working in their scope.${geminiSkills} Prefer ${toolNames.read}, read_files (batch 2-10 files in one call), ${toolNames.grep}, and ${toolNames.glob} for codebase inspection. Use ${toolNames.edit} for targeted single-file edits, apply_patch for multi-file edits/moves/deletes in one call, and ${toolNames.write} for new files or full rewrites. Use exec_command and write_stdin for tests, builds, git, and long-running or interactive processes (such as dev servers or Playwright); do not use shell commands to edit project files. Use view_image, view_pdf_pages, view_media, and write_binary for visual/multimodal inspection and binary transfers.${artifactInstruction}${showChangesInstruction}`;
+  }
+
   const inspection = config.toolMode !== "full"
     ? `In minimal tool mode, ${toolNames.grep}, ${toolNames.glob}, and ${toolNames.ls} are disabled; use ${toolNames.shell} with command-line tools such as grep, rg, find, ls, and tree for search and directory inspection. `
     : `Prefer ${toolNames.read}, ${toolNames.grep}, ${toolNames.glob}, and ${toolNames.ls} for file inspection. `;
@@ -213,6 +221,83 @@ function serverInstructions(config: ServerConfig): string {
   const agentsMd = `Follow instructions returned by ${toolNames.openWorkspace}. Before working under a path listed in availableAgentsFiles, use ${toolNames.read} to inspect that instruction file and follow it. `;
 
   return `Use MCPishCode as a local coding workspace. Call ${toolNames.openWorkspace} once per project folder or worktree to obtain a workspaceId. Reuse that same workspaceId for all later file, search, edit, write, show-changes, and shell tools in that folder; do not call ${toolNames.openWorkspace} again unless switching folders/worktrees, changing checkout/worktree mode, the workspaceId is rejected as unknown, or the user explicitly asks to reopen. ${agentsMd}${skills}${inspection}Prefer ${toolNames.edit} for targeted modifications, ${toolNames.write} only for new files or complete rewrites, and ${toolNames.shell} for tests, builds, git inspection, package scripts, and commands that are better executed by the shell. Do not create or modify files with ${toolNames.shell}; avoid shell redirection, heredocs, tee, sed -i, perl -i, node/python/ruby scripts, or any command whose purpose is to write project files.${artifactInstruction}${showChangesInstruction}`;
+}
+
+function formatWorkspaceSkillsSummary(
+  skills: Array<{ name: string; description: string; path: string }>,
+): string {
+  if (skills.length <= 15) {
+    return [
+      `Available skills (${skills.length}):`,
+      ...skills.map((skill) => `- ${skill.name}: ${skill.description} (path: ${skill.path})`),
+    ].join("\n");
+  }
+
+  const grouped = new Map<string, string[]>();
+  const custom: Array<{ name: string; path: string }> = [];
+  for (const skill of skills) {
+    const suffix = `/${skill.name}/SKILL.md`;
+    if (skill.path.endsWith(suffix)) {
+      const baseDir = skill.path.slice(0, -suffix.length);
+      const list = grouped.get(baseDir) ?? [];
+      list.push(skill.name);
+      grouped.set(baseDir, list);
+    } else {
+      custom.push({ name: skill.name, path: skill.path });
+    }
+  }
+
+  const lines = [`Available skills (${skills.length} — read <baseDir>/<name>/SKILL.md when relevant):`];
+  for (const [baseDir, names] of grouped.entries()) {
+    lines.push(`- ${baseDir}/<name>/SKILL.md: ${names.sort().join(", ")}`);
+  }
+  for (const item of custom) {
+    lines.push(`- ${item.name}: ${item.path}`);
+  }
+  return lines.join("\n");
+}
+
+async function buildWorkspaceSnapshot(root: string): Promise<string | undefined> {
+  const sections: string[] = [];
+
+  try {
+    const [branchRes, statusRes] = await Promise.all([
+      git(root, ["rev-parse", "--abbrev-ref", "HEAD"]),
+      git(root, ["status", "--short"]),
+    ]);
+    const branch = branchRes.stdout.trim();
+    if (branch) sections.push(`Git branch: ${branch}`);
+    const statusLines = statusRes.stdout
+      .split("\n")
+      .map((line) => line.trimEnd())
+      .filter(Boolean);
+    if (statusLines.length === 0) {
+      sections.push("Git status: clean");
+    } else {
+      const shown = statusLines.slice(0, 20);
+      const extra = statusLines.length > 20 ? `\n... (+${statusLines.length - 20} more)` : "";
+      sections.push(`Git status (${statusLines.length}):\n${shown.join("\n")}${extra}`);
+    }
+  } catch {
+    // Not a git repository or git unavailable; skip git snapshot.
+  }
+
+  try {
+    const entries = await readdir(root, { withFileTypes: true });
+    const names = entries
+      .filter((entry) => entry.name !== ".git")
+      .map((entry) => (entry.isDirectory() ? `${entry.name}/` : entry.name))
+      .sort();
+    const shown = names.slice(0, 40);
+    const extra = names.length > 40 ? `, ... (+${names.length - 40} more)` : "";
+    if (shown.length > 0) {
+      sections.push(`Top-level entries: ${shown.join(", ")}${extra}`);
+    }
+  } catch {
+    // Ignore directory listing errors.
+  }
+
+  return sections.length > 0 ? sections.join("\n") : undefined;
 }
 
 function formatVisibleAgent(agent: {
@@ -835,6 +920,24 @@ function createMcpServer(
       const instruction = config.skillsEnabled
         ? "Use this workspaceId in all subsequent tool calls for this project. Do not call open_workspace again for this same folder unless this workspaceId stops working, the user asks to reopen, or you switch to a different folder/worktree. Follow loaded agentsFiles instructions. Before working under a path listed in availableAgentsFiles, read that instruction file. When a task matches an available skill in skills, read its path before proceeding."
         : "Use this workspaceId in all subsequent tool calls for this project. Do not call open_workspace again for this same folder unless this workspaceId stops working, the user asks to reopen, or you switch to a different folder/worktree. Follow loaded agentsFiles instructions. Before working under a path listed in availableAgentsFiles, read that instruction file.";
+      const workspaceSnapshot = config.toolMode === "gemini"
+        ? await buildWorkspaceSnapshot(workspace.root)
+        : undefined;
+      const loadedAgentsText =
+        loadedAgentsFiles.length === 0
+          ? undefined
+          : config.toolMode === "gemini"
+            ? [
+                "Loaded project instructions:",
+                ...loadedAgentsFiles.map((file) => `--- ${file.path} ---\n${file.content}`),
+              ].join("\n")
+            : `Loaded project instructions: ${loadedAgentsFiles.map((file) => file.path).join(", ")}`;
+      const availableSkillsText =
+        visibleSkills.length === 0
+          ? undefined
+          : config.toolMode === "gemini"
+            ? formatWorkspaceSkillsSummary(visibleSkills)
+            : `Available skills: ${visibleSkills.map((skill) => skill.name).join(", ")}`;
       const resultContent: ToolContent[] = [
         {
           type: "text" as const,
@@ -842,15 +945,12 @@ function createMcpServer(
             `Opened workspace ${workspace.id}`,
             `Root: ${workspace.root}`,
             `Mode: ${workspace.mode}`,
-            loadedAgentsFiles.length > 0
-              ? `Loaded project instructions: ${loadedAgentsFiles.map((file) => file.path).join(", ")}`
-              : undefined,
+            workspaceSnapshot,
+            loadedAgentsText,
             availableAgentsFileOutputs.length > 0
               ? `Available nested instructions: ${availableAgentsFileOutputs.map((file) => file.path).join(", ")}`
               : undefined,
-            visibleSkills.length > 0
-              ? `Available skills: ${visibleSkills.map((skill) => skill.name).join(", ")}`
-              : undefined,
+            availableSkillsText,
             visibleAgentProviders.some((provider) => provider.available)
               ? `Available subagent providers: ${visibleAgentProviders.filter((provider) => provider.available).map((provider) => provider.name).join(", ")}`
               : undefined,
@@ -1269,6 +1369,72 @@ function createMcpServer(
     },
   );
 
+  if (config.toolMode === "gemini") {
+    server.registerTool(
+      "read_files",
+      {
+        title: "Read multiple files",
+        description:
+          "Read 1 to 10 text files in parallel inside an open workspace in a single tool call. Use this instead of multiple sequential read calls when inspecting related files. Call open_workspace first and pass workspaceId.",
+        inputSchema: {
+          workspaceId: z
+            .string()
+            .describe("Workspace identifier returned by open_workspace."),
+          files: z
+            .array(
+              z.object({
+                path: z.string().describe("File path to read, relative to the workspace root."),
+                offset: z.number().int().positive().optional().describe("1-indexed line number to start from."),
+                limit: z.number().int().positive().optional().describe("Maximum number of lines to read."),
+              }),
+            )
+            .min(1)
+            .max(10)
+            .describe("List of files to read in parallel (max 10)."),
+        },
+        annotations: { readOnlyHint: true },
+      },
+      async ({ workspaceId, files }) => {
+        const startedAt = performance.now();
+        const workspace = workspaces.getWorkspace(workspaceId);
+        const sections = await Promise.all(
+          files.map(async (item) => {
+            try {
+              const resolved = workspaces.resolveReadPath(workspace, item.path);
+              const response = await readFileTool(
+                { path: resolved.absolutePath, offset: item.offset, limit: item.limit },
+                { cwd: workspace.root, root: workspace.root, readRoots: resolved.readRoots },
+              );
+              if (response.isError) {
+                return `=== ${item.path} (ERROR) ===\n${contentText(response.content)}`;
+              }
+              const rangeLabel =
+                item.offset !== undefined || item.limit !== undefined
+                  ? ` (offset=${item.offset ?? 1}, limit=${item.limit ?? "all"})`
+                  : "";
+              return `=== ${item.path}${rangeLabel} ===\n${contentText(response.content)}`;
+            } catch (error) {
+              const message = error instanceof Error ? error.message : String(error);
+              return `=== ${item.path} (ERROR) ===\n${message}`;
+            }
+          }),
+        );
+
+        logToolCall(config, {
+          tool: "read_files",
+          workspaceId,
+          path: files.map((f) => f.path).join(", "),
+          success: true,
+          durationMs: Math.round(performance.now() - startedAt),
+        });
+
+        return {
+          content: [textBlock(sections.join("\n\n"))],
+        };
+      },
+    );
+  }
+
   if (config.toolMode !== "codex") {
   registerAppTool(
     server,
@@ -1435,7 +1601,7 @@ function createMcpServer(
   );
   }
 
-  if (config.toolMode === "codex") {
+  if (config.toolMode === "codex" || config.toolMode === "gemini") {
     registerAppTool(
       server,
       "apply_patch",
@@ -1566,7 +1732,7 @@ function createMcpServer(
     );
   }
 
-  if (config.toolMode === "full") {
+  if (config.toolMode === "full" || config.toolMode === "gemini") {
     registerAppTool(
       server,
       toolNames.grep,
@@ -1710,6 +1876,7 @@ function createMcpServer(
       },
     );
 
+    if (config.toolMode === "full") {
     registerAppTool(
       server,
       toolNames.ls,
@@ -1775,9 +1942,10 @@ function createMcpServer(
         };
       },
     );
+    }
   }
 
-  if (config.toolMode !== "codex") {
+  if (config.toolMode !== "codex" && config.toolMode !== "gemini") {
   registerAppTool(
     server,
     toolNames.shell,
@@ -1869,7 +2037,7 @@ function createMcpServer(
   );
   }
 
-  if (config.toolMode === "codex") {
+  if (config.toolMode === "codex" || config.toolMode === "gemini") {
     registerCodexProcessTools(server, config, workspaces, processSessions);
   }
 

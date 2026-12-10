@@ -34,15 +34,21 @@ function hasSubagentDelegationSkill(skillDir: string): boolean {
 
 export function effectiveSkillPaths(config: ServerConfig, cwd: string): string[] {
   const bundledSkills = bundledSkillsDir();
-  const defaultPathCandidates = [
-    join(homedir(), ".agents", "skills"),
-    resolve(cwd, ".agents", "skills"),
-    config.mcpishcodeSkillsDir,
-    join(config.agentDir, "skills"),
-    config.subagents && !hasSubagentDelegationSkill(config.mcpishcodeSkillsDir)
-      ? bundledSkills
-      : undefined,
-  ];
+  const defaultPathCandidates =
+    config.toolMode === "gemini"
+      ? [
+          join(homedir(), ".agents", "skills"),
+          resolve(cwd, ".agents", "skills"),
+        ]
+      : [
+          join(homedir(), ".agents", "skills"),
+          resolve(cwd, ".agents", "skills"),
+          config.mcpishcodeSkillsDir,
+          join(config.agentDir, "skills"),
+          config.subagents && !hasSubagentDelegationSkill(config.mcpishcodeSkillsDir)
+            ? bundledSkills
+            : undefined,
+        ];
   const defaultPaths = defaultPathCandidates.filter(
     (path): path is string => path !== undefined && existsSync(path),
   );
