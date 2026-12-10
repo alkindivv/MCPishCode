@@ -25,6 +25,7 @@ try {
   testExpiredTokenCleanup(join(root, "expiration"));
   testTransactionalTokenRotation(join(root, "rotation"));
   await testProviderRestartRotationAndRevocation(join(root, "provider"));
+  await testRefreshTokenGraceWindow(join(root, "grace-window"));
 } finally {
   await rm(root, { recursive: true, force: true });
 }
@@ -241,6 +242,47 @@ async function testProviderRestartRotationAndRevocation(stateDir: string): Promi
     );
   } finally {
     secondProvider.close();
+  }
+}
+
+async function testRefreshTokenGraceWindow(stateDir: string): Promise<void> {
+  const provider = new SingleUserOAuthProvider(
+    { ...oauthConfig, refreshTokenGraceSeconds: 360 },
+    mcpUrl,
+    stateDir,
+  );
+  try {
+    const client = await provider.clientsStore.registerClient?.({
+      redirect_uris: [redirectUri],
+      client_name: "Gemini",
+    });
+    assert.ok(client);
+
+    const code = "code-grace-123";
+    provider["codes"].set(code, {
+      clientId: client.client_id,
+      params: {
+        redirectUri,
+        codeChallenge: "challenge",
+        scopes: ["mcpishcode"],
+        resource: mcpUrl,
+      },
+      expiresAtMs: Date.now() + 60_000,
+    });
+    const issued = await provider.exchangeAuthorizationCode(client, code, undefined, redirectUri, mcpUrl);
+    assert.ok(issued.refresh_token);
+
+    const firstRefresh = await provider.exchangeRefreshToken(client, issued.refresh_token, ["mcpishcode"], mcpUrl);
+    const secondRefresh = await provider.exchangeRefreshToken(client, issued.refresh_token, ["mcpishcode"], mcpUrl);
+    assert.ok(firstRefresh.access_token);
+    assert.ok(secondRefresh.access_token);
+    assert.notEqual(firstRefresh.access_token, secondRefresh.access_token);
+
+    const oldRecord = provider["oauthStore"].getRefreshToken(hashToken(issued.refresh_token));
+    assert.ok(oldRecord);
+    assert.ok(oldRecord.expiresAt <= Math.floor(Date.now() / 1000) + 360);
+  } finally {
+    provider.close();
   }
 }
 
