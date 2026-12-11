@@ -29,7 +29,7 @@ const packageJson = JSON.parse(readFileSync(new URL("../package.json", import.me
 
 test("-v and --version print the package version", () => {
   for (const flag of ["-v", "--version"]) {
-    const output = execFileSync("node", ["bin/devspace.js", flag], {
+    const output = execFileSync("node", ["bin/mcpishcode.js", flag], {
       encoding: "utf8",
       env: { ...process.env, DEVSPACE_CONFIG_DIR: "/tmp/devspace-cli-version-test" },
     }).trim();
@@ -204,7 +204,7 @@ const currentWorkspaceEnv = { DEVSPACE_WORKSPACE_ID: "ws_current", DEVSPACE_WORK
 
 // Runs the source CLI against the fixture config; pass `{}` to omit the current-workspace variables.
 function execCli(args: string[], workspaceEnv: NodeJS.ProcessEnv = currentWorkspaceEnv) {
-  return execFileAsync("node", ["bin/devspace.js", ...args], {
+  return execFileAsync("node", ["bin/mcpishcode.js", ...args], {
     cwd: process.cwd(),
     encoding: "utf8",
     env: { ...process.env, ...cliConfigEnv, ...workspaceEnv },
@@ -406,7 +406,7 @@ test("agents run rejects unknown options and suggests -- for dash-prefixed promp
 test("agents subcommand help flags print agents usage on stdout", async () => {
   for (const helpArgs of [["agents", "run", "--help"], ["agents", "wait", "-h"]]) {
     const help = await execCli(helpArgs, {});
-    assert.match(help.stdout, /^DevSpace agents\n/);
+    assert.match(help.stdout, /^MCPishCode agents\n/);
     assert.equal(help.stderr, "");
   }
 });

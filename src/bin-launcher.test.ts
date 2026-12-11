@@ -12,12 +12,12 @@ const tsxRoot = join(projectRoot, "node_modules", "tsx");
 
 for (const entrypoint of [
   {
-    bin: "devspace.js",
+    bin: "mcpishcode.js",
     source: "src/cli.ts",
     dist: "dist/cli.js",
   },
   {
-    bin: "devspace-agentd.js",
+    bin: "mcpishcode-agentd.js",
     source: "src/local-agent-daemon-main.ts",
     dist: "dist/local-agent-daemon-main.js",
   },
@@ -41,7 +41,7 @@ function testLinkedCheckoutReadsCurrentConfig(): void {
   try {
     const env = writeTestDevspaceConfig(root, { tools: { mode: "codex" } });
 
-    const output = execFileSync(process.execPath, [join(projectRoot, "bin", "devspace.js"), "config", "get"], {
+    const output = execFileSync(process.execPath, [join(projectRoot, "bin", "mcpishcode.js"), "config", "get"], {
       encoding: "utf8",
       env: { ...process.env, ...env },
     });
@@ -66,7 +66,7 @@ function testMissingSourceRuntimeFailsClosed(): void {
     writeFileSync(join(root, "dist", "cli.js"), 'console.log("stale-dist");\n');
 
     assert.throws(
-      () => execFileSync(process.execPath, [join(root, "bin", "devspace.js")], { encoding: "utf8", stdio: "pipe" }),
+      () => execFileSync(process.execPath, [join(root, "bin", "mcpishcode.js")], { encoding: "utf8", stdio: "pipe" }),
       /source checkout.*tsx.*pnpm install/is,
     );
   } finally {

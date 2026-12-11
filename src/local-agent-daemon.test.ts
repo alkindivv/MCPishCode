@@ -269,7 +269,7 @@ test("detached daemon startup does not inherit inspector flags", () => {
 test("the daemon reloads the same persisted configuration as its client", () => {
   assert.deepEqual(
     localAgentDaemonEnvironment("/alternate/config", { PATH: "/bin" }),
-    { PATH: "/bin", DEVSPACE_CONFIG_DIR: "/alternate/config" },
+    { PATH: "/bin", MCPISHCODE_CONFIG_DIR: "/alternate/config" },
     "the daemon must reload the same persisted configuration as its client",
   );
 });
