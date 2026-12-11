@@ -651,6 +651,7 @@ async function worker(mode) {
   } finally {
     await check("cleanup/server-and-runtime", async () => { await reservation?.release(); await closeRuntime(server, running); });
     await check("cleanup/disposable-files", async () => {
+      process.chdir(dirname(temporary)); // Windows cannot remove the worker's own cwd (temporary/home).
       await rm(temporary, { recursive: true, force: true });
       await assert.rejects(access(temporary), { code: "ENOENT" });
     });
