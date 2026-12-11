@@ -30,7 +30,7 @@ test("seed copies source config and state, and reset reseeds only once source au
   }));
   await writeFile(join(sourceConfigDir, "skills", "example", "SKILL.md"), "example skill\n");
 
-  const sourceDatabase = openSqlite(join(sourceStateDir, "devspace.sqlite"));
+  const sourceDatabase = openSqlite(join(sourceStateDir, "mcpishcode.sqlite"));
   sourceDatabase.exec("create table marker (value text); insert into marker values ('source')");
   sourceDatabase.close();
 
@@ -50,7 +50,7 @@ test("seed copies source config and state, and reset reseeds only once source au
   assert.equal(existsSync(join(devRoot, "config", "auth.json")), true);
   assert.equal(existsSync(join(devRoot, "config", "skills", "example", "SKILL.md")), true);
 
-  const localDatabasePath = join(devRoot, "state", "devspace.sqlite");
+  const localDatabasePath = join(devRoot, "state", "mcpishcode.sqlite");
   const localDatabase = openSqlite(localDatabasePath);
   assert.equal(localDatabase.prepare("select value from marker").get()?.value, "source");
   localDatabase.exec("insert into marker values ('local-only')");
