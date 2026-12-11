@@ -24,7 +24,8 @@ function run(command, args, options = {}) {
 }
 try {
   const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-  const packed = JSON.parse(run(npm, ['pack', '--ignore-scripts', '--json', '--pack-destination', temporary]))[0];
+  // Node refuses to spawn .cmd files without a shell on Windows (EINVAL), so quote the path for cmd.exe there.
+  const packed = JSON.parse(run(npm, ['pack', '--ignore-scripts', '--json', '--pack-destination', process.platform === 'win32' ? `"${temporary}"` : temporary], { shell: process.platform === 'win32' }))[0];
   const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
   const dependencies = { ...manifest.dependencies, ...manifest.devDependencies, ...manifest.optionalDependencies };
   for (const name of forbidden) assert(!Object.hasOwn(dependencies, name), `frontend-only dependency remains: ${name}`);
