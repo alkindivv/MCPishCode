@@ -2,11 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { resolveShellCommand, terminateProcessTree } from "./process-platform.js";
 
-test("shell commands use cmd on Windows, a login shell on macOS, and a POSIX shell on Linux", () => {
-  assert.deepEqual(resolveShellCommand("echo ok", "win32", { ComSpec: "C:\\Windows\\cmd.exe" }), {
-    executable: "C:\\Windows\\cmd.exe",
-    args: ["/d", "/s", "/c", "echo ok"],
-  });
+test("shell commands use Bash on Windows, a login shell on macOS, and a POSIX shell on Linux", () => {
+  const windows = resolveShellCommand("echo ok", "win32", {});
+  assert.match(windows.executable, /bash(\.exe)?$/);
+  assert.deepEqual(windows.args, ["-c", "echo ok"]);
 
   assert.deepEqual(resolveShellCommand("echo ok", "darwin", { SHELL: "/bin/zsh" }), {
     executable: "/bin/zsh",
