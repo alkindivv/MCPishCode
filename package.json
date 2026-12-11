@@ -39,7 +39,7 @@
     "test": "pnpm build && node scripts/e2e-text-only.mjs",
     "test:e2e": "pnpm test",
     "test:package": "node scripts/e2e-package.mjs",
-    "test:unit": "node --import tsx --test src/view-files.test.ts src/tool-surfaces/gemini.test.ts src/tool-surfaces/gemini-http.test.ts src/tool-surfaces/detect.test.ts src/logger.test.ts",
+    "test:unit": "node --import tsx --test \"src/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.build.json --noEmit"
   },
   "keywords": [],
