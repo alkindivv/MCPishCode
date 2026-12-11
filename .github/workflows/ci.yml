@@ -49,6 +49,9 @@ jobs:
           pnpm schema:config
           git diff --exit-code -- schema
 
+      - name: Unit tests
+        run: pnpm test:unit
+
       - name: Build and run isolated OAuth/MCP text-only E2E
         run: pnpm test
 
