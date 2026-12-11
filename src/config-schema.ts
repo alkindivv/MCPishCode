@@ -24,7 +24,7 @@ const storageConfigSchema = z.object({
 }).strict().prefault({});
 
 const toolsConfigSchema = z.object({
-  mode: z.enum(["claude", "codex"]).optional().meta({
+  mode: z.enum(["claude", "codex", "gemini"]).optional().meta({
     description:
       "Optional override. When unset, MCPishCode picks the tool surface from the connecting MCP host.",
   }),

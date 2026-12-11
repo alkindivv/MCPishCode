@@ -32,6 +32,8 @@ import {
   requestPath,
 } from "./logger.js";
 import { readFileTool } from "./pi-tools.js";
+import { ViewFileStore } from "./view-files.js";
+import { VIEW_FILE_NAMES } from "./tool-surfaces/gemini.js";
 import { SingleUserOAuthProvider } from "./oauth-provider.js";
 import {
   compileMcpRegistrationSurface,
@@ -314,6 +316,7 @@ function registerMcpSurface(
   trackToolActivity?: TrackToolActivity,
   codeModeRegistry?: CodeModeRegistry,
   codeModeExecutions?: CodeModeExecutions,
+  viewFiles = new ViewFileStore(),
 ): void {
   const textOnlyTarget = withTextOnlyToolResults(server);
   const registrationTarget = trackToolActivity
@@ -573,6 +576,7 @@ ${visibleSkills.map((skill) => `- ${skill.name}: ${skill.description} (${skill.p
     config,
     workspaces,
     processSessions,
+    viewFiles,
   });
 
   if (codeModeExecutions) {
@@ -722,6 +726,7 @@ export function createServer(
   const workspaceStore = createWorkspaceStore(config.stateDir);
   const workspaces = new WorkspaceRegistry(config, workspaceStore);
   const processSessions = new ProcessSessionManager();
+  const viewFiles = new ViewFileStore();
   const codeModeRegistry = config.experimentalCodeMode ? new CodeModeRegistry() : undefined;
   const codeModeExecutions = codeModeRegistry ? new CodeModeExecutions(codeModeRegistry, processSessions) : undefined;
   const toolActivities = new ToolActivityTracker();
@@ -750,6 +755,7 @@ export function createServer(
         toolActivities.track,
         codeModeRegistry,
         codeModeExecutions,
+        viewFiles,
       );
     });
 
@@ -759,6 +765,7 @@ export function createServer(
   const modernSurfaces = {
     codex: compileModernSurface("codex"),
     claude: compileModernSurface("claude"),
+    gemini: compileModernSurface("gemini"),
   } satisfies Record<ToolSurfaceName, ReturnType<typeof compileModernSurface>>;
 
   const logMcpHandlerError = (error: Error) => logEvent(
@@ -872,6 +879,25 @@ export function createServer(
 
   app.get("/healthz", (_req, res) => {
     res.json({ ok: true, name: "mcpishcode" });
+  });
+
+  // Unauthenticated: the random token in the URL is the credential (see view_file).
+  app.get("/view/:token/:name", (req, res) => {
+    const entry = viewFiles.get(req.params.token);
+
+    if (!entry || !VIEW_FILE_NAMES.has(req.params.name)) {
+      res.status(404).end();
+
+      return;
+    }
+
+    res.set({
+      "Content-Type": entry.mimeType,
+      "Cache-Control": "no-store",
+      "Content-Disposition": `inline; filename="${req.params.name}"`,
+      "X-Content-Type-Options": "nosniff",
+    });
+    res.send(entry.bytes);
   });
 
   app.all("/mcp", async (req, res) => {

@@ -2,6 +2,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ProcessSessionManager } from "../process-sessions.js";
 import type { ServerConfig } from "../config.js";
 import type { WorkspaceRegistry } from "../workspaces.js";
+import type { ViewFileStore } from "../view-files.js";
 
 export const toolNames = {
   openWorkspace: "open_workspace",
@@ -64,6 +65,7 @@ export interface ToolRegistrationContext {
   config: ServerConfig;
   workspaces: WorkspaceRegistry;
   processSessions: ProcessSessionManager;
+  viewFiles: ViewFileStore;
 }
 
 export interface ToolInstructionContext {
@@ -71,7 +73,7 @@ export interface ToolInstructionContext {
   skills: string;
 }
 
-export type ToolSurfaceName = "codex" | "claude";
+export type ToolSurfaceName = "codex" | "claude" | "gemini";
 
 export interface ToolSurface {
   register(context: ToolRegistrationContext): void;

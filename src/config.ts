@@ -28,7 +28,7 @@ export interface ServerConfig extends AgentConfig {
   allowedHosts: string[];
   publicBaseUrl: string;
   /** Explicit `tools.mode`; when set it wins over host detection. */
-  toolSurfaceOverride: "claude" | "codex" | undefined;
+  toolSurfaceOverride: "claude" | "codex" | "gemini" | undefined;
   experimentalCodeMode: boolean;
   artifactsEnabled: boolean;
   artifactMaxFileBytes: number;

@@ -63,3 +63,27 @@ test("unknown hosts get the claude surface", () => {
   assert.equal(detectToolSurface({}), "claude");
   assert.equal(detectToolSurface({ clientName: "Acme", userAgent: "curl/8" }), "claude");
 });
+
+test("a Gemini OAuth client selects the gemini surface", () => {
+  assert.equal(
+    detectToolSurface({
+      clientName: "Google",
+      redirectUris: [
+        "https://oauth-redirect-sandbox.googleusercontent.com/r/abc",
+        "https://oauth-redirect-test.googleusercontent.com/r/abc",
+      ],
+    }),
+    "gemini",
+  );
+  assert.equal(
+    detectToolSurface({ clientName: "Acme", redirectUris: ["https://oauth-redirect.googleusercontent.com/r/abc"] }),
+    "gemini",
+  );
+});
+
+test("the Gemini MCP User-Agent selects gemini, but its file fetcher does not", () => {
+  assert.equal(detectToolSurface({ userAgent: "Google" }), "gemini");
+  assert.equal(detectToolSurface({ userAgent: "Google-Agent" }), "claude");
+  assert.equal(detectToolSurface({ clientName: "Google-Agent" }), "claude");
+  assert.equal(detectToolSurface({ redirectUris: ["https://evilgoogleusercontent.com/cb"] }), "claude");
+});

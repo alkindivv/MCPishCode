@@ -74,7 +74,10 @@ export function requestIp(req: Request, trustProxy: TrustProxyMode): string | un
 }
 
 export function requestPath(req: Request): string {
-  return req.path || req.url.split("?")[0] || req.url;
+  const path = req.path || req.url.split("?")[0] || req.url;
+
+  // A view token is a bearer credential for its file.
+  return path.replace(/^\/view\/[^/]+\//, "/view/<redacted>/");
 }
 
 export function commandPreview(command: string): string {
