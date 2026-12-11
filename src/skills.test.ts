@@ -87,7 +87,7 @@ test("the managed subagents skill replaces a stale user copy and workflows need 
   );
   assert.match(
     await readFile(join(devspaceSkills, "subagents", "SKILL.md"), "utf8"),
-    /# DevSpace subagents/,
+    /# MCPishCode subagents/,
   );
   // Workflows stay hidden unless the experimental environment flag is set.
   assert.equal(experimentalSkills.some((skill) => skill.name === "workflows"), false);

@@ -8,13 +8,13 @@ import { installAgentsSkill, parseSkillSource, renderAgentsSkill } from "./agent
 test("the managed skill renders as a skill and as a Cursor rule sharing the standalone body", () => {
   const skill = renderAgentsSkill();
   assert.match(skill, /^---\nname: devspace-agents\ndescription: Delegate focused coding/);
-  assert.match(skill, /devspace agents targets/);
+  assert.match(skill, /mcpishcode agents targets/);
   assert.equal(
     readFileSync(new URL("../skills/subagents/SKILL.md", import.meta.url), "utf8").replace(/\r\n/g, "\n").split("\n---\n")[1],
     skill.split("\n---\n")[1],
     "the standalone skill must share the managed skill body",
   );
-  assert.match(renderAgentsSkill("cursor-rule"), /^---\ndescription: Delegate focused coding[^\n]*\nalwaysApply: false\n---\n\n# DevSpace subagents/);
+  assert.match(renderAgentsSkill("cursor-rule"), /^---\ndescription: Delegate focused coding[^\n]*\nalwaysApply: false\n---\n\n# MCPishCode subagents/);
 });
 
 test("skill sources with CRLF frontmatter parse into description and body", () => {
