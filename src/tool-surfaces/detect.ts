@@ -26,6 +26,13 @@ const HOST_SIGNATURES: readonly HostSignature[] = [
     userAgent: /openai|chatgpt/i,
   },
   {
+    // Gemini registers as "Google"; its file fetcher sends `Google-Agent`, which is not the MCP host.
+    surface: "gemini",
+    clientName: /^google$|gemini/i,
+    redirectDomains: ["googleusercontent.com"],
+    userAgent: /^Google$/i,
+  },
+  {
     surface: "claude",
     clientName: /claude|anthropic/i,
     redirectDomains: ["claude.ai", "claude.com", "anthropic.com"],

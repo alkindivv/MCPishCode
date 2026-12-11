@@ -1,22 +1,22 @@
-# DevSpace installer for Windows.
+# MCPishCode installer for Windows.
 #
-#   powershell -c "irm https://devspace.run/install.ps1 | iex"
+#   powershell -c "irm https://raw.githubusercontent.com/alkindivv/MCPishCode/main/install/install.ps1 | iex"
 #
 # Mirrors install.sh: uses a compatible Node already on PATH, otherwise downloads a checksum-verified Node 24 LTS
-# for DevSpace alone, installs @waishnav/devspace into a user-owned npm prefix, writes `devspace` launchers that
-# pin that Node, then runs `devspace init`. Rerun it to update. DevSpace itself also needs Git Bash on Windows.
+# for MCPishCode alone, installs @alkindivv/mcpishcode-lean into a user-owned npm prefix, writes `mcpishcode` launchers that
+# pin that Node, then runs `mcpishcode init`. Rerun it to update. MCPishCode itself also needs Git Bash on Windows.
 #
-# Environment overrides: DEVSPACE_VERSION (default: latest), DEVSPACE_INSTALL_DIR, DEVSPACE_BIN_DIR, DEVSPACE_NO_INIT=1,
-# DEVSPACE_NO_MODIFY_PATH=1, DEVSPACE_PACKAGE_SPEC (see install.sh).
+# Environment overrides: MCPISHCODE_VERSION (default: latest), MCPISHCODE_INSTALL_DIR, MCPISHCODE_BIN_DIR, MCPISHCODE_NO_INIT=1,
+# MCPISHCODE_NO_MODIFY_PATH=1, MCPISHCODE_PACKAGE_SPEC (see install.sh).
 
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
 
-$Package = "@waishnav/devspace"
-$Version = if ($env:DEVSPACE_VERSION) { $env:DEVSPACE_VERSION } else { "latest" }
-$PackageSpec = if ($env:DEVSPACE_PACKAGE_SPEC) { $env:DEVSPACE_PACKAGE_SPEC } else { "$Package@$Version" }
-$InstallDir = if ($env:DEVSPACE_INSTALL_DIR) { $env:DEVSPACE_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "devspace\install" }
-$BinDir = if ($env:DEVSPACE_BIN_DIR) { $env:DEVSPACE_BIN_DIR } else { Join-Path $env:LOCALAPPDATA "devspace\bin" }
+$Package = "@alkindivv/mcpishcode-lean"
+$Version = if ($env:MCPISHCODE_VERSION) { $env:MCPISHCODE_VERSION } else { "latest" }
+$PackageSpec = if ($env:MCPISHCODE_PACKAGE_SPEC) { $env:MCPISHCODE_PACKAGE_SPEC } else { "$Package@$Version" }
+$InstallDir = if ($env:MCPISHCODE_INSTALL_DIR) { $env:MCPISHCODE_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA "mcpishcode\install" }
+$BinDir = if ($env:MCPISHCODE_BIN_DIR) { $env:MCPISHCODE_BIN_DIR } else { Join-Path $env:LOCALAPPDATA "mcpishcode\bin" }
 $NodeMajor = 24
 # Must match package.json engines.node.
 $NodeMin = "22.19.0"
@@ -35,7 +35,7 @@ function Install-Node {
     default { throw "Unsupported CPU architecture: $($env:PROCESSOR_ARCHITECTURE)" }
   }
   $dist = "https://nodejs.org/dist/latest-v$NodeMajor.x"
-  $tmp = Join-Path ([IO.Path]::GetTempPath()) ("devspace-node-" + [Guid]::NewGuid())
+  $tmp = Join-Path ([IO.Path]::GetTempPath()) ("mcpishcode-node-" + [Guid]::NewGuid())
   New-Item -ItemType Directory -Path $tmp | Out-Null
 
   try {
@@ -78,7 +78,7 @@ function Select-Node {
     }
     return (& $system.Source -p "process.execPath")
   }
-  if ($system) { Write-Host "Found Node $(& $system.Source --version), but DevSpace needs >=$NodeMin <$NodeMaxMajor." }
+  if ($system) { Write-Host "Found Node $(& $system.Source --version), but MCPishCode needs >=$NodeMin <$NodeMaxMajor." }
 
   return Install-Node
 }
@@ -98,7 +98,7 @@ function ConvertTo-CmdPath([string]$Path) {
     }
   }
   if ($rest -match "[^\x00-\x7F]") {
-    throw "Cannot write a launcher for $Path because cmd.exe cannot read its non-ASCII characters. If it is a Node runtime, move that Node to an ASCII path or remove it from PATH so the installer downloads its own; otherwise set DEVSPACE_INSTALL_DIR and DEVSPACE_BIN_DIR to ASCII paths. Then rerun."
+    throw "Cannot write a launcher for $Path because cmd.exe cannot read its non-ASCII characters. If it is a Node runtime, move that Node to an ASCII path or remove it from PATH so the installer downloads its own; otherwise set MCPISHCODE_INSTALL_DIR and MCPISHCODE_BIN_DIR to ASCII paths. Then rerun."
   }
   return $prefix + $rest.Replace("%", "%%")
 }
@@ -112,30 +112,30 @@ Write-Host "Installing $PackageSpec with Node $(& $Node --version)..."
 $prefix = Join-Path $InstallDir "npm"
 New-Item -ItemType Directory -Path $prefix -Force | Out-Null
 # npm resolves `node` from PATH, so put the selected Node first.
-# DevSpace and its dependencies ship prebuilt binaries, so no install scripts are needed.
+# MCPishCode and its dependencies ship prebuilt binaries, so no install scripts are needed.
 # --prefer-online revalidates cached metadata, so a rerun right after a release installs that release.
 $env:Path = "$NodeDir;$env:Path"
 & $Npm install --global --prefix $prefix --ignore-scripts --prefer-online --no-fund --no-audit --no-update-notifier --loglevel=error $PackageSpec
 if ($LASTEXITCODE -ne 0) { throw "npm install failed." }
 
 $packageDir = Join-Path $prefix "node_modules\$Package"
-if (-not (Test-Path (Join-Path $packageDir "bin\devspace.js"))) { throw "Install finished but $packageDir\bin\devspace.js is missing." }
+if (-not (Test-Path (Join-Path $packageDir "bin\mcpishcode.js"))) { throw "Install finished but $packageDir\bin\mcpishcode.js is missing." }
 New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
 
 $cmdNode = ConvertTo-CmdPath $Node
-foreach ($command in @("devspace", "devspace-agentd")) {
+foreach ($command in @("mcpishcode", "mcpishcode-agentd")) {
   $cmdEntry = ConvertTo-CmdPath (Join-Path $packageDir "bin\$command.js")
-  # Pin the Node that installed DevSpace so a version manager switching `node` cannot break it.
+  # Pin the Node that installed MCPishCode so a version manager switching `node` cannot break it.
   # goto instead of an if (...) block: paths such as "Program Files (x86)" would close the block early.
   $launcher = @(
     "@echo off",
-    "rem Generated by the DevSpace installer. Rerun the installer to update.",
+    "rem Generated by the MCPishCode installer. Rerun the installer to update.",
     "if not exist `"$cmdNode`" goto missing",
     "`"$cmdNode`" `"$cmdEntry`" %*",
     "exit /b %errorlevel%",
     ":missing",
-    "echo DevSpace's Node runtime is missing: `"$cmdNode`" 1>&2",
-    "echo Rerun the DevSpace installer. 1>&2",
+    "echo MCPishCode's Node runtime is missing: `"$cmdNode`" 1>&2",
+    "echo Rerun the MCPishCode installer. 1>&2",
     "exit /b 1"
   ) -join "`r`n"
   Set-Content -Path (Join-Path $BinDir "$command.cmd") -Value $launcher -Encoding ASCII
@@ -143,8 +143,8 @@ foreach ($command in @("devspace", "devspace-agentd")) {
 
 $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
 if (($userPath -split ";") -notcontains $BinDir) {
-  if ($env:DEVSPACE_NO_MODIFY_PATH -eq "1") {
-    Write-Host "Add $BinDir to your PATH to run devspace."
+  if ($env:MCPISHCODE_NO_MODIFY_PATH -eq "1") {
+    Write-Host "Add $BinDir to your PATH to run mcpishcode."
   } else {
     [Environment]::SetEnvironmentVariable("Path", (@($BinDir, $userPath) | Where-Object { $_ }) -join ";", "User")
     Write-Host "Added $BinDir to your user PATH (open a new terminal to pick it up)."
@@ -152,13 +152,13 @@ if (($userPath -split ";") -notcontains $BinDir) {
 }
 $env:Path = "$BinDir;$env:Path"
 
-$devspace = Join-Path $BinDir "devspace.cmd"
-$version = & $devspace --version
-if ($LASTEXITCODE -ne 0) { throw "The installed launcher at $devspace did not run." }
-Write-Host "DevSpace $version is installed at $devspace"
+$mcpishcode = Join-Path $BinDir "mcpishcode.cmd"
+$version = & $mcpishcode --version
+if ($LASTEXITCODE -ne 0) { throw "The installed launcher at $mcpishcode did not run." }
+Write-Host "MCPishCode $version is installed at $mcpishcode"
 
-if ($env:DEVSPACE_NO_INIT -ne "1") {
+if ($env:MCPISHCODE_NO_INIT -ne "1") {
   Write-Host ""
-  & $devspace init
-  if ($LASTEXITCODE -ne 0) { Write-Host "Setup did not finish. Run ``devspace init`` to continue." }
+  & $mcpishcode init
+  if ($LASTEXITCODE -ne 0) { Write-Host "Setup did not finish. Run ``mcpishcode init`` to continue." }
 }

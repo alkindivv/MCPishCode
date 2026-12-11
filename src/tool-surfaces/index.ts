@@ -1,5 +1,6 @@
 import { codexInstructions, registerCodexTools } from "./codex.js";
 import { claudeInstructions, registerClaudeTools } from "./claude.js";
+import { geminiInstructions, registerGeminiTools } from "./gemini.js";
 import { type ToolSurface, type ToolSurfaceName } from "./types.js";
 
 export type { ToolSurfaceName } from "./types.js";
@@ -14,6 +15,10 @@ const TOOL_SURFACES: Record<ToolSurfaceName, ToolSurface> = {
   codex: {
     register: registerCodexTools,
     instructions: codexInstructions,
+  },
+  gemini: {
+    register: registerGeminiTools,
+    instructions: geminiInstructions,
   },
 };
 

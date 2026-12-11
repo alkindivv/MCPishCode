@@ -31,7 +31,7 @@ import { fork, execFile } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer as createTcpServer } from "node:net";
-import { dirname, isAbsolute, join, relative, resolve } from "node:path";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 
@@ -448,7 +448,7 @@ async function openAndContext(rpc, prefix, fixture) {
     assert(text.includes("nested/AGENTS.md"), "nested instruction path missing from text");
   });
   await check(`${prefix}/actual-skill-path-in-text`, async () => {
-    assert(text.includes(fixture.skillPath), "actual absolute skill path missing from text");
+    assert(text.includes(fixture.skillPath.split(sep).join("/")), "actual absolute skill path missing from text");
     assert.equal(await readFile(fixture.skillPath, "utf8"), fixture.skill);
   });
   if (codeMode) return workspaceId;
@@ -651,6 +651,7 @@ async function worker(mode) {
   } finally {
     await check("cleanup/server-and-runtime", async () => { await reservation?.release(); await closeRuntime(server, running); });
     await check("cleanup/disposable-files", async () => {
+      process.chdir(dirname(temporary)); // Windows cannot remove the worker's own cwd (temporary/home).
       await rm(temporary, { recursive: true, force: true });
       await assert.rejects(access(temporary), { code: "ENOENT" });
     });

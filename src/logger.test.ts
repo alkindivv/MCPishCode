@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import type { AddressInfo } from "node:net";
 import test from "node:test";
-import express from "express";
-import { requestIp, type TrustProxyMode } from "./logger.js";
+import express, { type Request } from "express";
+import { requestIp, requestPath, type TrustProxyMode } from "./logger.js";
 
 async function observedIps(trustProxy: TrustProxyMode): Promise<{ reqIp: string; logged: string }> {
   const app = express();
@@ -44,4 +44,10 @@ test("loopback trust proxy uses the hop appended by the local proxy", async () =
 
 test("full trust proxy accepts client-supplied forwarding headers", async () => {
   assert.deepEqual(await observedIps(true), { reqIp: "198.51.100.66", logged: "192.0.2.99" });
+});
+
+test("request paths never carry a view token", () => {
+  // SAFETY: requestPath only reads path and url.
+  const req = { path: "/view/secret-token/document.pdf", url: "/view/secret-token/document.pdf" } as Request;
+  assert.equal(requestPath(req), "/view/<redacted>/document.pdf");
 });

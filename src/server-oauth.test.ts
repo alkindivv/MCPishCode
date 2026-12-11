@@ -40,7 +40,7 @@ test("HTTP MCP enforces canonical and exact alias bearer resources", async (t) =
 
   for (const { resource } of cases) {
     store.saveAccessToken(createHash("sha256").update(resource).digest("base64url"), {
-      clientId: client.client_id, scopes: ["devspace"],
+      clientId: client.client_id, scopes: ["mcpishcode"],
       expiresAt: Math.floor(Date.now() / 1000) + 3600, resource,
     });
   }

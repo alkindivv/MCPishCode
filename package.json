@@ -39,6 +39,7 @@
     "test": "pnpm build && node scripts/e2e-text-only.mjs",
     "test:e2e": "pnpm test",
     "test:package": "node scripts/e2e-package.mjs",
+    "test:unit": "node --import tsx --test \"src/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.build.json --noEmit"
   },
   "keywords": [],
@@ -64,6 +65,7 @@
     "express": "^5.2.1",
     "jsonc-parser": "^3.3.1",
     "koffi": "3.2.1",
+    "pdf-lib": "^1.17.1",
     "quickjs-emscripten": "^0.32.0",
     "semver": "^7.8.4",
     "yaml": "^2.9.0",

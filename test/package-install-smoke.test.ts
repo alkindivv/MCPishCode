@@ -9,7 +9,7 @@ import { writeTestDevspaceConfig } from "../src/test-support/config.js";
 
 const projectRoot = fileURLToPath(new URL("..", import.meta.url));
 
-test("the packed package installs working devspace and devspace-agentd launchers", () => {
+test("the packed package installs working mcpishcode and mcpishcode-agentd launchers", () => {
   testPackedPackageLaunchers();
 });
 
@@ -51,7 +51,7 @@ function testPackedPackageLaunchers(): void {
       skills: { agentDir: join(root, "agents") },
     });
 
-    const cliOutput = execInstalledBin(installRoot, "devspace", ["config", "get"], {
+    const cliOutput = execInstalledBin(installRoot, "mcpishcode", ["config", "get"], {
       ...process.env,
       ...env,
     });
@@ -60,7 +60,7 @@ function testPackedPackageLaunchers(): void {
     const config = JSON.parse(cliOutput) as { configVersion?: number };
     assert.equal(config.configVersion, 1);
 
-    execInstalledBin(installRoot, "devspace-agentd", [], {
+    execInstalledBin(installRoot, "mcpishcode-agentd", [], {
       ...process.env,
       ...env,
       DEVSPACE_AGENTD_IDLE_TIMEOUT_MS: "0",
@@ -80,16 +80,16 @@ function testPackedPackageLaunchers(): void {
 
     // SAFETY: The surrounding checks or construction already match this type.
     const targets = JSON.parse(
-      execInstalledBin(installRoot, "devspace", ["agents", "targets", "--json"], freshEnv),
+      execInstalledBin(installRoot, "mcpishcode", ["agents", "targets", "--json"], freshEnv),
     ) as { enabled: boolean; targets: Array<{ name: string }> };
 
     assert.equal(targets.enabled, true);
     assert.ok(targets.targets.some((target) => target.name === "claude"));
     assert.match(
-      execInstalledBin(installRoot, "devspace", ["agents", "skill"], freshEnv),
+      execInstalledBin(installRoot, "mcpishcode", ["agents", "skill"], freshEnv),
       /^---\nname: devspace-agents\n/,
     );
-    execInstalledBin(installRoot, "devspace", ["agents", "skill", "--install", "claude-code"], freshEnv);
+    execInstalledBin(installRoot, "mcpishcode", ["agents", "skill", "--install", "claude-code"], freshEnv);
     assert.ok(existsSync(join(home, ".claude", "skills", "devspace-agents", "SKILL.md")));
   } finally {
     rmSync(root, { recursive: true, force: true });

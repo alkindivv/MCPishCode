@@ -109,8 +109,6 @@ function testOneToolContract(): void {
   // SAFETY: The surrounding checks or construction already match this type.
   assert.deepEqual(Object.keys(descriptor.inputSchema as object).sort(), ["file", "path", "workspace_id"]);
   // SAFETY: The surrounding checks or construction already match this type.
-  assert.deepEqual(Object.keys(descriptor.outputSchema as object), ["path"]);
-  // SAFETY: The surrounding checks or construction already match this type.
   assert.equal((descriptor.annotations as { destructiveHint?: boolean }).destructiveHint, false);
 
   assert.ok(descriptor.inputSchema);

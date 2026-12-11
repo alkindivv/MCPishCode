@@ -15,12 +15,12 @@ test("config set tells users to restart the running server", () => {
 
     const stdout = execFileSync(
       "node",
-      ["bin/devspace.js", "config", "set", "publicBaseUrl", "https://example.com"],
+      ["bin/mcpishcode.js", "config", "set", "publicBaseUrl", "https://example.com"],
       { encoding: "utf8", env },
     );
 
     assert.match(stdout, /Updated .*config\.jsonc/);
-    assert.match(stdout, /Restart `devspace serve` to apply this change/);
+    assert.match(stdout, /Restart `mcpishcode serve` to apply this change/);
     assert.equal(loadDevspaceFiles(env).config.server.publicBaseUrl, "https://example.com");
   } finally {
     rmSync(configDir, { recursive: true, force: true });

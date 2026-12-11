@@ -61,7 +61,6 @@ test("the config file and persisted auth configure the server, and the env owner
     },
     storage: { stateDir: "~/state" },
     tools: { mode: "claude" },
-    ui: { enabled: false },
     artifacts: { enabled: true, maxFileBytes: 321 },
     skills: { enabled: false, paths: ["~/skills"], agentDir: "~/agent" },
     subagents: {
@@ -73,7 +72,6 @@ test("the config file and persisted auth configure the server, and the env owner
       level: "debug",
       format: "pretty",
       requests: false,
-      assets: true,
       toolCalls: false,
       shellCommands: true,
     },
@@ -103,7 +101,6 @@ test("the config file and persisted auth configure the server, and the env owner
     "example.internal",
   ]);
   assert.equal(configured.toolSurfaceOverride, "claude");
-  assert.equal(configured.uiEnabled, false);
   assert.equal(configured.stateDir, resolve(homedir(), "state"));
   assert.equal(configured.worktreeRoot, resolve(homedir(), "trees"));
   assert.equal(configured.artifactsEnabled, true);
@@ -124,7 +121,6 @@ test("the config file and persisted auth configure the server, and the env owner
     level: "debug",
     format: "pretty",
     requests: false,
-    assets: true,
     toolCalls: false,
     shellCommands: true,
     trustProxy: true,

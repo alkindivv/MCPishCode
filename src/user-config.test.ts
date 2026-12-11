@@ -40,7 +40,6 @@ test("a legacy config.json migrates once to config.jsonc and keeps a backup", (t
   assert.equal(files.config.artifacts.enabled, true);
   assert.equal(files.config.subagents?.enabled, true);
   assert.equal(files.config.tools.mode, "claude");
-  assert.equal(files.config.ui.enabled, true);
   assert.equal(files.auth.ownerToken, "test-owner-token");
   assert.equal(existsSync(join(configDir, "config.json")), false);
   assert.equal(existsSync(join(configDir, "config.jsonc")), true);
@@ -138,7 +137,7 @@ test("migration refuses to overwrite an existing backup", (t) => {
     () => loadDevspaceFiles(env),
     (error: WireInput) => error instanceof Error
       && error.message.includes(`backup already exists at ${backupPath}`)
-      && error.message.includes(`Move ${backupPath} out of the way, then run DevSpace again.`),
+      && error.message.includes(`Move ${backupPath} out of the way, then run MCPishCode again.`),
   );
 });
 

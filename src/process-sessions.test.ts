@@ -63,17 +63,19 @@ test("a command that finishes within the yield time returns no session", async (
 
 test("commands run with a non-interactive environment and workspace identity", async (t) => {
   const manager = createManager(t);
+  // A native path: Git Bash rewrites POSIX-looking env values like /tmp/... for native Windows programs.
+  const workspaceRoot = join(tmpdir(), "devspace-workspace-a");
 
   const environment = await manager.start({
     workspaceId: "workspace-a",
-    workspaceRoot: "/tmp/devspace-workspace-a",
+    workspaceRoot,
     cwd: process.cwd(),
     command: `${node} -e "console.log([process.env.NO_COLOR, process.env.TERM, process.env.PAGER, process.env.GIT_PAGER, process.env.GH_PAGER, process.env.CODEX_CI, process.env.DEVSPACE_WORKSPACE_ID, process.env.DEVSPACE_WORKSPACE_ROOT].join(','))"`,
     yieldTimeMs: 2_000,
   });
 
   assert.equal(environment.running, false);
-  assert.match(environment.output, /1,dumb,cat,cat,cat,1,workspace-a,\/tmp\/devspace-workspace-a/);
+  assert.ok(environment.output.includes(`1,dumb,cat,cat,cat,1,workspace-a,${workspaceRoot}`), environment.output);
 });
 
 test("a background session is only readable from its own workspace and reports completion", async (t) => {

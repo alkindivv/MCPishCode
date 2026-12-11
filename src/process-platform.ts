@@ -1,5 +1,6 @@
 import { basename } from "node:path";
 import { spawnSync } from "node:child_process";
+import { getShellConfig } from "@earendil-works/pi-coding-agent";
 
 export interface ShellCommand {
   executable: string;
@@ -39,10 +40,9 @@ export function resolveShellCommand(
   environment: NodeJS.ProcessEnv = process.env,
 ): ShellCommand {
   if (platform === "win32") {
-    return {
-      executable: environment.ComSpec ?? environment.COMSPEC ?? "cmd.exe",
-      args: ["/d", "/s", "/c", command],
-    };
+    // Commands are written for Bash (README requires Git Bash on Windows), so resolve it as Pi's bash tool does.
+    const { shell } = getShellConfig();
+    return { executable: shell, args: ["-c", command] };
   }
 
   const configuredShell = environment.SHELL;

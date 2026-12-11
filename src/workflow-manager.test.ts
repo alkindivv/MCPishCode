@@ -31,6 +31,7 @@ async function fixture(runner?: typeof runWorkflowScript) {
   let active = 0;
   let maximum = 0;
   let releaseHold: (() => void) | undefined;
+  let released = false;
 
   const runtime: LocalAgentRuntime = {
     provider: "codex", isAlive: () => true, close: async () => {}, releaseSession: async () => {},
@@ -52,6 +53,8 @@ async function fixture(runner?: typeof runWorkflowScript) {
         if (input.prompt === "hold") {
           await new Promise<void>((resolve) => {
             releaseHold = resolve;
+
+            if (released) resolve();
             input.signal?.addEventListener("abort", () => resolve(), { once: true });
 
             if (input.signal?.aborted) resolve();
@@ -96,7 +99,7 @@ async function fixture(runner?: typeof runWorkflowScript) {
 
   return {
     dir, root, inputs, agents, store, workflows, scope, maximum: () => maximum,
-    release: () => releaseHold?.(),
+    release: () => { released = true; releaseHold?.(); },
     close: async () => { releaseHold?.(); await workflows.close(); await agents.close(); await rm(dir, { recursive: true, force: true }); },
   };
 }
@@ -218,11 +221,13 @@ test("schema validates before dispatch and one correction runs with reduced auth
 
 test("resume reuses only compatible read-only prefix and rejects changed context and active runs", async () => {
   // SAFETY: The surrounding checks or construction already match this type.
-  const f = await fixture(async ({ onAgent }) => await onAgent("review", { target: "codex" }) as string);
+  const f = await fixture(async ({ onAgent }) => await onAgent("hold", { target: "codex" }) as string);
 
   try {
     const first = await f.workflows.run({ ...f.scope, source: "return null;" });
+    // The held call keeps the first run active until released, so the resume reliably meets an active run.
     await assert.rejects(f.workflows.run({ ...f.scope, resume: first.id }), (e: WireInput) => e instanceof WorkflowError && e.code === "WORKFLOW_ACTIVE");
+    f.release();
     await f.workflows.wait(first.id, f.scope);
     const resumed = await f.workflows.run({ ...f.scope, resume: first.id });
     await f.workflows.wait(resumed.id, f.scope);

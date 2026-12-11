@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -80,9 +81,11 @@ test("opencode models stops a flooding process and reports only after it exits",
 
     await assert.rejects(runOpenCodeModels({ ...process.env, OPENCODE_COMMAND: command }, root), /more than 4 MiB/);
 
-    // The command and a process it started (`sleep`) are both gone once the call rejects.
-    for (const pid of readFileSync(pidFile, "utf8").trim().split("\n").map(Number)) {
-      assert.throws(() => process.kill(pid, 0), `process ${pid} is gone once the call rejects`);
+    // The command and a process it started (`sleep`) are both dead once the call rejects. A killed grandchild is
+    // reparented to init and may briefly remain an unreaped zombie, which `kill(pid, 0)` still reports, so read its state.
+    for (const pid of readFileSync(pidFile, "utf8").trim().split("\n")) {
+      const state = spawnSync("ps", ["-o", "stat=", "-p", pid], { encoding: "utf8" }).stdout.trim();
+      assert.ok(state === "" || state.startsWith("Z"), `process ${pid} is dead once the call rejects (state ${state})`);
     }
   } finally {
     rmSync(root, { recursive: true, force: true });

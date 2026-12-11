@@ -57,7 +57,7 @@ test("the committed JSON schema matches the generated config schema", () => {
   const generatedSchema = `${JSON.stringify(devspaceConfigJsonSchema(), null, 2)}\n`;
 
   const committedSchema = readFileSync(
-    new URL("../schema/v1/devspace.schema.json", import.meta.url),
+    new URL("../schema/v1/mcpishcode.schema.json", import.meta.url),
     "utf8",
   ).replace(/\r\n/g, "\n");
 

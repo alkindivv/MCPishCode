@@ -9,7 +9,6 @@ type SectionOverrides = {
   workspaces?: Partial<DevspaceConfig["workspaces"]>;
   storage?: Partial<DevspaceConfig["storage"]>;
   tools?: Partial<DevspaceConfig["tools"]>;
-  ui?: Partial<DevspaceConfig["ui"]>;
   artifacts?: Partial<DevspaceConfig["artifacts"]>;
   skills?: Partial<DevspaceConfig["skills"]>;
   subagents?: DevspaceConfig["subagents"];
@@ -29,7 +28,6 @@ export function writeTestDevspaceConfig(
     workspaces: { ...defaults.workspaces, ...overrides.workspaces },
     storage: { ...defaults.storage, ...overrides.storage },
     tools: { ...defaults.tools, ...overrides.tools },
-    ui: { ...defaults.ui, ...overrides.ui },
     artifacts: { ...defaults.artifacts, ...overrides.artifacts },
     skills: { ...defaults.skills, ...overrides.skills },
     subagents: overrides.subagents ?? defaults.subagents,

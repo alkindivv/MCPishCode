@@ -2,7 +2,7 @@ name: Installers
 
 # Runs install/install.sh and install/install.ps1 against this commit's packed tarball, the way a user's
 # `curl | sh` or `irm | iex` would, on each OS. The published npm package is not used: the installers take
-# DEVSPACE_PACKAGE_SPEC so the job installs exactly what this change ships.
+# MCPISHCODE_PACKAGE_SPEC so the job installs exactly what this change ships.
 
 on:
   pull_request:
@@ -51,8 +51,8 @@ jobs:
         node: [existing, managed]
 
     env:
-      DEVSPACE_NO_INIT: "1"
-      DEVSPACE_OAUTH_OWNER_TOKEN: ci-owner-token-that-is-long-enough
+      MCPISHCODE_NO_INIT: "1"
+      MCPISHCODE_OAUTH_OWNER_TOKEN: ci-owner-token-that-is-long-enough
 
     steps:
       - name: Checkout
@@ -72,7 +72,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pack"
           npm pack --silent --pack-destination "$RUNNER_TEMP/pack"
           tarball=$(find "$RUNNER_TEMP/pack" -name '*.tgz' | head -n 1)
-          echo "DEVSPACE_PACKAGE_SPEC=$tarball" >> "$GITHUB_ENV"
+          echo "MCPISHCODE_PACKAGE_SPEC=$tarball" >> "$GITHUB_ENV"
 
       # A standard Node install with npm beside it, as users have from nodejs.org, Homebrew, nvm, or mise.
       - name: Setup Node for the installer
@@ -105,20 +105,20 @@ jobs:
         if: runner.os != 'Windows'
         shell: bash
         run: |
-          devspace="$HOME/.local/bin/devspace"
-          cat "$devspace"
+          mcpishcode="$HOME/.local/bin/mcpishcode"
+          cat "$mcpishcode"
           if [ "${{ matrix.node }}" = managed ]; then
-            grep -q "$HOME/.local/share/devspace/install/node/bin/node" "$devspace"
+            grep -q "$HOME/.local/share/mcpishcode/install/node/bin/node" "$mcpishcode"
           else
-            grep -q "$(command -v node)" "$devspace"
+            grep -q "$(command -v node)" "$mcpishcode"
           fi
 
-          "$devspace" --version
-          "$devspace" doctor | tee doctor.txt
+          "$mcpishcode" --version
+          "$mcpishcode" doctor | tee doctor.txt
           grep -q '^SQLite: ok (node:sqlite' doctor.txt
 
           # Starts the agent daemon, which opens the database through node:sqlite.
-          "$devspace" agents ls 2>&1 | tee agents.txt
+          "$mcpishcode" agents ls 2>&1 | tee agents.txt
           if grep -q ExperimentalWarning agents.txt doctor.txt; then
             echo "node:sqlite warning leaked" >&2
             exit 1
@@ -135,32 +135,32 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $devspace = Join-Path $env:LOCALAPPDATA "devspace\bin\devspace.cmd"
-          Get-Content $devspace
+          $mcpishcode = Join-Path $env:LOCALAPPDATA "mcpishcode\bin\mcpishcode.cmd"
+          Get-Content $mcpishcode
           if ("${{ matrix.node }}" -eq "managed") {
             # Launchers spell profile paths through %LOCALAPPDATA% so non-ASCII usernames survive cmd.exe.
-            if (-not (Select-String -Quiet -SimpleMatch "%LOCALAPPDATA%\devspace\install\node\node.exe" $devspace)) { throw "launcher does not pin the managed Node" }
+            if (-not (Select-String -Quiet -SimpleMatch "%LOCALAPPDATA%\mcpishcode\install\node\node.exe" $mcpishcode)) { throw "launcher does not pin the managed Node" }
           } else {
             $node = & (Get-Command node).Source -p "process.execPath"
-            if (-not (Select-String -Quiet -SimpleMatch $node $devspace)) { throw "launcher does not pin the Node on PATH ($node)" }
+            if (-not (Select-String -Quiet -SimpleMatch $node $mcpishcode)) { throw "launcher does not pin the Node on PATH ($node)" }
           }
 
-          & $devspace --version
-          if ($LASTEXITCODE -ne 0) { throw "devspace --version failed" }
-          $doctor = & $devspace doctor 2>&1 | Out-String
+          & $mcpishcode --version
+          if ($LASTEXITCODE -ne 0) { throw "mcpishcode --version failed" }
+          $doctor = & $mcpishcode doctor 2>&1 | Out-String
           $doctor
           if ($doctor -notmatch "SQLite: ok \(node:sqlite") { throw "doctor did not report node:sqlite" }
 
           # Starts the agent daemon, which opens the database through node:sqlite.
-          $agents = & $devspace agents ls 2>&1 | Out-String
+          $agents = & $mcpishcode agents ls 2>&1 | Out-String
           $agents
           if (($doctor + $agents) -match "ExperimentalWarning") { throw "node:sqlite warning leaked" }
 
           # The installer must have put the launcher directory on the user PATH for new terminals.
           $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-          if (($userPath -split ";") -notcontains (Join-Path $env:LOCALAPPDATA "devspace\bin")) { throw "bin directory missing from user PATH" }
+          if (($userPath -split ";") -notcontains (Join-Path $env:LOCALAPPDATA "mcpishcode\bin")) { throw "bin directory missing from user PATH" }
 
       - name: Rerun installs in place
         if: runner.os != 'Windows'
         shell: bash
-        run: sh install/install.sh && "$HOME/.local/bin/devspace" --version
+        run: sh install/install.sh && "$HOME/.local/bin/mcpishcode" --version
