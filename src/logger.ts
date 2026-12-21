@@ -76,8 +76,10 @@ export function requestIp(req: Request, trustProxy: TrustProxyMode): string | un
 export function requestPath(req: Request): string {
   const path = req.path || req.url.split("?")[0] || req.url;
 
-  // A view token is a bearer credential for its file.
-  return path.replace(/^\/view\/[^/]+\//, "/view/<redacted>/");
+  // View and upload tokens are bearer credentials for their target files.
+  return path
+    .replace(/^\/view\/[^/]+\//, "/view/<redacted>/")
+    .replace(/^\/upload\/[^/]+$/, "/upload/<redacted>");
 }
 
 export function commandPreview(command: string): string {

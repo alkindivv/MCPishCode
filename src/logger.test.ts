@@ -46,8 +46,12 @@ test("full trust proxy accepts client-supplied forwarding headers", async () => 
   assert.deepEqual(await observedIps(true), { reqIp: "198.51.100.66", logged: "192.0.2.99" });
 });
 
-test("request paths never carry a view token", () => {
+test("request paths never carry a view or upload token", () => {
   // SAFETY: requestPath only reads path and url.
-  const req = { path: "/view/secret-token/document.pdf", url: "/view/secret-token/document.pdf" } as Request;
-  assert.equal(requestPath(req), "/view/<redacted>/document.pdf");
+  const viewReq = { path: "/view/secret-token/document.pdf", url: "/view/secret-token/document.pdf" } as Request;
+  assert.equal(requestPath(viewReq), "/view/<redacted>/document.pdf");
+
+  // SAFETY: requestPath only reads path and url.
+  const uploadReq = { path: "/upload/secret-upload-token", url: "/upload/secret-upload-token" } as Request;
+  assert.equal(requestPath(uploadReq), "/upload/<redacted>");
 });

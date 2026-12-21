@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { mkdir, mkdtemp, open, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
@@ -12,10 +12,11 @@ import { createServer } from "../server.js";
 import { defaultDevspaceConfig } from "../config-schema.js";
 import { writeDevspaceConfig } from "../user-config.js";
 import { VIEW_FILE_MAX_BYTES, VIEW_FILE_TTL_MS } from "../view-files.js";
+import { UPLOAD_FILE_DEFAULT_TTL_MS } from "../upload-files.js";
 
 const PUBLIC_BASE = "https://agent.example.com";
 const GEMINI_TOOLS = [
-  "open_workspace", "read", "write", "edit", "apply_patch", "exec_command", "write_stdin", "read_files", "view_file",
+  "open_workspace", "read", "write", "edit", "apply_patch", "exec_command", "write_stdin", "read_files", "view_file", "create_upload_url",
 ];
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 
@@ -98,11 +99,18 @@ async function start(t: TestContext, options: { client?: Client; mode?: string }
     return /workspace (\S+?)\.?$/m.exec(text)![1]!;
   };
 
-  // view_file returns a public URL; fetch its path from the local listener.
+  // view_file and create_upload_url return public URLs; fetch/put their paths from the local listener.
   const fetchView = (url: string) => fetch(`${base}${new URL(url).pathname}`);
   const viewUrl = (result: ToolResult) => /https:\/\/\S+\/view\/\S+/.exec(result.content[0]!.text)![0];
+  const uploadUrl = (result: ToolResult) => /https:\/\/[^\s"]+\/upload\/[A-Za-z0-9_-]+/.exec(result.content[0]!.text)![0];
+  const putUpload = (url: string, body: Buffer | string, contentType = "application/octet-stream") =>
+    fetch(`${base}${new URL(url).pathname}`, {
+      method: "PUT",
+      headers: { "Content-Type": contentType },
+      body,
+    });
 
-  return { root, ws, call, listTools, openWorkspace, fetchView, viewUrl };
+  return { root, ws, call, listTools, openWorkspace, fetchView, viewUrl, uploadUrl, putUpload };
 }
 
 test("a Gemini OAuth client gets exactly the gemini tool list", async (t) => {
@@ -208,4 +216,67 @@ test("read_files returns files in request order and reports failures inline", as
   assert.match(blocks[2]!, /Error:/);
   assert.doesNotMatch(blocks[2]!, /outside$/m);
   assert.match(blocks[3]!, /alpha/);
+});
+
+test("create_upload_url writes exact bytes to nested paths, supports idempotent re-PUT, and rejects unknown tokens", async (t) => {
+  const { ws, call, openWorkspace, uploadUrl, putUpload } = await start(t);
+  const workspace_id = await openWorkspace();
+  const result = await call("create_upload_url", {
+    workspace_id,
+    path: ".runs/wave-1/doc-a/doc-a.txt",
+    ttl_minutes: 10,
+  });
+
+  assert.equal(result.isError, undefined, result.content[0]!.text);
+  const url = uploadUrl(result);
+  assert.ok(url.startsWith(`${PUBLIC_BASE}/upload/`));
+
+  const payload1 = "PERATURAN OTORITAS JASA KEUANGAN\nPasal 1\nTeks pertama.\n";
+  const res1 = await putUpload(url, payload1);
+  assert.equal(res1.status, 200);
+  const json1 = await res1.json() as { ok: boolean; path: string; bytes: number; sha256: string };
+  assert.equal(json1.ok, true);
+  assert.equal(json1.path, ".runs/wave-1/doc-a/doc-a.txt");
+  assert.equal(json1.bytes, Buffer.byteLength(payload1, "utf8"));
+  assert.match(json1.sha256, /^[0-9a-f]{64}$/);
+  assert.equal(await readFile(join(ws, ".runs/wave-1/doc-a/doc-a.txt"), "utf8"), payload1);
+
+  const payload2 = "Pasal 1\nTeks kedua (idempotent overwrite).\n";
+  const res2 = await putUpload(url, payload2);
+  assert.equal(res2.status, 200);
+  assert.equal(await readFile(join(ws, ".runs/wave-1/doc-a/doc-a.txt"), "utf8"), payload2);
+
+  assert.equal((await putUpload(`${PUBLIC_BASE}/upload/${"B".repeat(43)}`, "x")).status, 404);
+});
+
+test("create_upload_url stops accepting uploads after its TTL", async (t) => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+  const { call, openWorkspace, uploadUrl, putUpload } = await start(t);
+  const url = uploadUrl(await call("create_upload_url", {
+    workspace_id: await openWorkspace(),
+    path: "staged/out.txt",
+  }));
+
+  assert.equal((await putUpload(url, "before-expiry")).status, 200);
+  t.mock.timers.setTime(Date.now() + UPLOAD_FILE_DEFAULT_TTL_MS);
+  assert.equal((await putUpload(url, "after-expiry")).status, 404);
+});
+
+test("create_upload_url rejects paths outside the workspace, symlink escapes, and directories", async (t) => {
+  const { root, ws, call, openWorkspace } = await start(t);
+  const workspace_id = await openWorkspace();
+  await mkdir(join(ws, "existing-dir"));
+  await symlink(join(root, "secret.txt"), join(ws, "escape-link.txt"));
+
+  const rejected = async (path: string) => {
+    const result = await call("create_upload_url", { workspace_id, path });
+    assert.equal(result.isError, true, `${path}: ${result.content[0]?.text}`);
+    assert.doesNotMatch(result.content[0]!.text, /\/upload\//);
+  };
+
+  await rejected("../outside.txt");
+  await rejected(join(root, "outside.txt"));
+  await rejected("escape-link.txt");
+  await rejected("existing-dir");
+  await rejected(".");
 });
