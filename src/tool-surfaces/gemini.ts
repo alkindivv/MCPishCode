@@ -4,9 +4,16 @@ import { PDFDocument } from "pdf-lib";
 import * as z from "zod/v4";
 import { readFileTool } from "../pi-tools.js";
 import { VIEW_FILE_MAX_BYTES } from "../view-files.js";
+import {
+  UPLOAD_FILE_DEFAULT_TTL_MS,
+  UPLOAD_FILE_MAX_BYTES,
+  UPLOAD_FILE_MAX_TTL_MS,
+  UploadFileStore,
+} from "../upload-files.js";
 import { registerClaudeMutationTools } from "./claude.js";
 import { registerCodexTools } from "./codex.js";
 import {
+  WRITE_TOOL_ANNOTATIONS,
   toolNames,
   workspaceIdDescription,
   type ToolInstructionContext,
@@ -38,6 +45,7 @@ export function registerGeminiTools(context: ToolRegistrationContext): void {
   registerCodexTools(context);
   registerReadFilesTool(context);
   registerViewFileTool(context);
+  registerCreateUploadUrlTool(context);
 }
 
 function registerReadFilesTool({ server, config, workspaces }: ToolRegistrationContext): void {
@@ -178,6 +186,104 @@ function registerViewFileTool({ server, config, workspaces, viewFiles }: ToolReg
       return {
         content: [
           textBlock(`Open this ${kind} with your own browsing/URL tool (not code execution) and read it directly: ${url}`),
+        ],
+      };
+    },
+  );
+}
+
+function registerCreateUploadUrlTool({
+  server,
+  config,
+  workspaces,
+  uploadFiles = new UploadFileStore(),
+}: ToolRegistrationContext): void {
+  server.registerTool(
+    "create_upload_url",
+    {
+      title: "Create upload URL",
+      description:
+        "Create a short-lived HTTP PUT URL that lets a sandbox or worker upload a file directly to one relative destination path in a workspace without base64 or chat round-trips.",
+      inputSchema: {
+        workspace_id: z.string().describe(workspaceIdDescription),
+        path: z.string().describe("Destination file path relative to the workspace root. Parent directories are created on upload."),
+        ttl_minutes: z
+          .number()
+          .int()
+          .min(1)
+          .max(UPLOAD_FILE_MAX_TTL_MS / 60_000)
+          .optional()
+          .describe("Optional URL lifetime in minutes (1-60, default 15)."),
+      },
+      annotations: WRITE_TOOL_ANNOTATIONS,
+    },
+    async ({ workspace_id, path, ttl_minutes }) => {
+      const startedAt = performance.now();
+      const workspace = await workspaces.getWorkspace(workspace_id);
+
+      const fail = (message: string) => {
+        logToolCall(config, {
+          tool: "create_upload_url",
+          workspaceId: workspace_id,
+          path,
+          success: false,
+          durationMs: Math.round(performance.now() - startedAt),
+          error: message,
+        });
+
+        return { content: [textBlock(message)], isError: true };
+      };
+
+      if (!path.trim()) return fail("Destination path must not be empty.");
+
+      let absolutePath: string;
+      try {
+        absolutePath = await workspaces.resolvePath(workspace, path);
+      } catch (error) {
+        return fail(error instanceof Error ? error.message : String(error));
+      }
+
+      if (absolutePath === workspace.canonicalRoot) {
+        return fail(`Upload destination must be a file path, not the workspace root: ${path}`);
+      }
+
+      try {
+        const existing = await stat(absolutePath);
+        if (existing.isDirectory()) return fail(`Upload destination is a directory: ${path}`);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code !== "ENOENT") {
+          return fail(error instanceof Error ? error.message : String(error));
+        }
+      }
+
+      const ttlMs = ttl_minutes === undefined ? UPLOAD_FILE_DEFAULT_TTL_MS : ttl_minutes * 60_000;
+      const { token } = uploadFiles.create(
+        {
+          workspaceRoot: workspace.root,
+          canonicalRoot: workspace.canonicalRoot,
+          relativePath: path,
+          absolutePath,
+          maxBytes: UPLOAD_FILE_MAX_BYTES,
+        },
+        ttlMs,
+      );
+
+      const url = `${config.publicBaseUrl.replace(/\/+$/, "")}/upload/${token}`;
+      const minutes = Math.round(ttlMs / 60_000);
+
+      logToolCall(config, {
+        tool: "create_upload_url",
+        workspaceId: workspace_id,
+        path,
+        success: true,
+        durationMs: Math.round(performance.now() - startedAt),
+      });
+
+      return {
+        content: [
+          textBlock(
+            `Upload URL (valid ${minutes}m, max 50 MiB) for ${path}: ${url}\nUpload with: curl -fsS -X PUT -H "Content-Type: application/octet-stream" --data-binary @<local_file> "${url}"`,
+          ),
         ],
       };
     },

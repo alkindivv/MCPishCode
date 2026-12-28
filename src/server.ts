@@ -33,6 +33,7 @@ import {
 } from "./logger.js";
 import { readFileTool } from "./pi-tools.js";
 import { ViewFileStore } from "./view-files.js";
+import { UploadFileStore, writeUploadedFile } from "./upload-files.js";
 import { VIEW_FILE_NAMES } from "./tool-surfaces/gemini.js";
 import { SingleUserOAuthProvider } from "./oauth-provider.js";
 import {
@@ -317,6 +318,7 @@ function registerMcpSurface(
   codeModeRegistry?: CodeModeRegistry,
   codeModeExecutions?: CodeModeExecutions,
   viewFiles = new ViewFileStore(),
+  uploadFiles = new UploadFileStore(),
 ): void {
   const textOnlyTarget = withTextOnlyToolResults(server);
   const registrationTarget = trackToolActivity
@@ -577,6 +579,7 @@ ${visibleSkills.map((skill) => `- ${skill.name}: ${skill.description} (${skill.p
     workspaces,
     processSessions,
     viewFiles,
+    uploadFiles,
   });
 
   if (codeModeExecutions) {
@@ -727,6 +730,7 @@ export function createServer(
   const workspaces = new WorkspaceRegistry(config, workspaceStore);
   const processSessions = new ProcessSessionManager();
   const viewFiles = new ViewFileStore();
+  const uploadFiles = new UploadFileStore();
   const codeModeRegistry = config.experimentalCodeMode ? new CodeModeRegistry() : undefined;
   const codeModeExecutions = codeModeRegistry ? new CodeModeExecutions(codeModeRegistry, processSessions) : undefined;
   const toolActivities = new ToolActivityTracker();
@@ -756,6 +760,7 @@ export function createServer(
         codeModeRegistry,
         codeModeExecutions,
         viewFiles,
+        uploadFiles,
       );
     });
 
@@ -898,6 +903,78 @@ export function createServer(
       "X-Content-Type-Options": "nosniff",
     });
     res.send(entry.bytes);
+  });
+
+  // Unauthenticated: the random token in the URL is the write capability for one path (see create_upload_url).
+  app.put("/upload/:token", async (req, res) => {
+    const entry = uploadFiles.get(req.params.token);
+
+    if (!entry) {
+      res.status(404).json({ ok: false, error: "Invalid or expired upload token." });
+
+      return;
+    }
+
+    const declaredLength = Number(req.header("content-length"));
+    if (Number.isFinite(declaredLength) && declaredLength > entry.maxBytes) {
+      res.status(413).json({ ok: false, error: `Upload exceeds the ${entry.maxBytes} byte limit.` });
+
+      return;
+    }
+
+    let bytes: Buffer;
+    try {
+      if (req.readableEnded && req.body !== undefined) {
+        bytes = Buffer.isBuffer(req.body)
+          ? req.body
+          : Buffer.from(typeof req.body === "string" ? req.body : JSON.stringify(req.body), "utf8");
+        if (bytes.length > entry.maxBytes) {
+          res.status(413).json({ ok: false, error: `Upload exceeds the ${entry.maxBytes} byte limit.` });
+
+          return;
+        }
+      } else {
+        const chunks: Buffer[] = [];
+        let total = 0;
+
+        for await (const chunk of req) {
+          const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+          total += buf.length;
+          if (total > entry.maxBytes) {
+            res.status(413).json({ ok: false, error: `Upload exceeds the ${entry.maxBytes} byte limit.` });
+
+            return;
+          }
+          chunks.push(buf);
+        }
+
+        bytes = Buffer.concat(chunks, total);
+      }
+    } catch (error) {
+      if (!res.headersSent) {
+        res.status(400).json({ ok: false, error: error instanceof Error ? error.message : String(error) });
+      }
+
+      return;
+    }
+
+    try {
+      const written = await writeUploadedFile(entry, bytes);
+      res.set({
+        "Cache-Control": "no-store",
+        "X-Content-Type-Options": "nosniff",
+      });
+      res.status(200).json({
+        ok: true,
+        path: written.relativePath,
+        bytes: written.bytes,
+        sha256: written.sha256,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const status = message.includes("outside allowed roots") ? 403 : 400;
+      res.status(status).json({ ok: false, error: message });
+    }
   });
 
   app.all("/mcp", async (req, res) => {

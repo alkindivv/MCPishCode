@@ -3,6 +3,7 @@ import type { ProcessSessionManager } from "../process-sessions.js";
 import type { ServerConfig } from "../config.js";
 import type { WorkspaceRegistry } from "../workspaces.js";
 import type { ViewFileStore } from "../view-files.js";
+import type { UploadFileStore } from "../upload-files.js";
 
 export const toolNames = {
   openWorkspace: "open_workspace",
@@ -66,6 +67,7 @@ export interface ToolRegistrationContext {
   workspaces: WorkspaceRegistry;
   processSessions: ProcessSessionManager;
   viewFiles: ViewFileStore;
+  uploadFiles?: UploadFileStore;
 }
 
 export interface ToolInstructionContext {
